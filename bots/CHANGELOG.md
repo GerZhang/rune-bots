@@ -1,5 +1,30 @@
 # Changelog
 
+## Unreleased
+
+### Context: lighter sessions on the OpenCode Go plan
+
+- **Compaction at a fixed cap:** a bot's chat is compacted once it reaches the smaller of 200k tokens and half
+  the model window (was 65% of the window, about 680k on a 1M model). Choose 100k, 150k, 300k or "Model
+  window (50%)" in the panel's Context section. An unknown window no longer disables it: the cap applies.
+- **Idle chats before the cache expires:** a chat with 100k+ tokens left idle for 50 minutes is compacted
+  while its prompt cache is still warm (switch in the Context section).
+- **Failures are visible:** a failed compaction shows its error and the next retry in the panel, with one
+  toast per streak, and retries after 60 s, 5 min and 15 min instead of silently every 10 minutes forever.
+  Only one compaction request runs per check, and a fold that was accepted is not asked for again until it
+  lands (the host queues it for the next turn). After three failures, or when compacting does not shrink a
+  chat near its window, the panel suggests a new conversation.
+- **Stable system prompt:** what a bot learns in chat no longer rewrites its agent file (its system prompt)
+  mid-conversation, which threw away the prompt cache of the whole session. The fact is already in that
+  session; it reaches the prompt once the chat has rested 10 minutes, after a compaction, or on a new
+  conversation. Your own edits (instructions, model, permissions, manual memories) still apply at once.
+- **Shorter teammate replies:** `bots_ask` asks the other bot to answer briefly, and the reply handed back
+  is cut at about 4,000 characters (at a paragraph break when possible) with a note saying how much was left.
+- **Run now respects subagent routines:** a routine set to run as a subagent runs through the host's
+  scheduler from "Run now" too, instead of posting into the bot's chat.
+- **Handoff keeps your words:** a new conversation's handoff now carries your last three requests verbatim.
+- Details: `docs/context.md` (`docs/context.es.md`).
+
 ## 0.7.4 - 2026-12-10
 
 ### Windows

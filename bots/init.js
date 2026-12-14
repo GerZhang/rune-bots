@@ -12,6 +12,12 @@ const Avatar = require("./avatar");
 const AgentFile = require("./agentfile");
 const Workspace = require("./workspace");
 const Team = require("./team");
+const ContextPolicy = require("./context-policy");
+const ContextLedger = require("./context-ledger");
+const ContextRunner = require("./context-runner");
+const ContextSettings = require("./context-settings");
+const PromptSync = require("./prompt-sync");
+const Handoff = require("./handoff");
 
 // The phone feature in call/ is internal and optional: a missing folder, a broken module or an older host leaves the
 // plugin exactly as it was (the .luau tree has no call feature on purpose).
@@ -27,22 +33,6 @@ const PANEL = "bots";
 // Seconds on a monotonic clock for animation and burst timing (the Luau code used os.clock).
 function clock() {
 	return Utf8.clock();
-}
-
-// Cuts `text` to at most `limit` UTF-8 bytes, never inside a character. Returns the whole text when it already fits.
-function cutBytes(text, limit) {
-	let bytes = 0;
-	let out = "";
-	for (const ch of text) {
-		const code = ch.codePointAt(0);
-		const size = code < 0x80 ? 1 : code < 0x800 ? 2 : code < 0x10000 ? 3 : 4;
-		if (bytes + size > limit) {
-			break;
-		}
-		bytes += size;
-		out += ch;
-	}
-	return out;
 }
 
 /**
@@ -446,7 +436,30 @@ module.exports = plugin.defineWindow((ctx) => {
 		}
 	}
 
+	// Background compaction state (context-runner.js): per-session policy state, the usage ledger and activity.
+	let contextState = { policyBySession: {}, ledger: ContextLedger.empty(), lastActivity: {} };
+	// Agent-file rewrites held back so the session's prompt cache survives (prompt-sync.js).
+	let promptPending = {};
+	// Bots whose session the host just folded: their held-back rewrite is free now.
+	const foldedBots = {};
+	// When a bot's session this window does not hold last showed new messages (reviewMemories reads those by HTTP).
+	const externalActivity = {};
+
 	async function writeFiles(bot) {
+		const started = Math.floor(Date.now() / 1000);
+		const err = await writeFilesNow(bot);
+		if (err == null) {
+			// Whatever this write carried is on disk now: a rewrite held back before it started has nothing left to do.
+			const held = PromptSync.pending(promptPending, bot.id);
+			if (held != null && (typeof held.since !== "number" || held.since < started)) {
+				promptPending = PromptSync.clear(promptPending, bot.id);
+				delete foldedBots[bot.id];
+			}
+		}
+		return err;
+	}
+
+	async function writeFilesNow(bot) {
 		const memories = bot.memories;
 		if (memories != null) {
 			const compacted = Model.compact(memories);
@@ -1017,10 +1030,35 @@ module.exports = plugin.defineWindow((ctx) => {
 		return made;
 	}
 
-	// Saves a bot and rewrites its files shortly after, once for a burst of edits.
+	// The context preferences (compaction threshold, idle compaction, deferred prompt updates, teammate reply cap),
+	// always read normalized so a hand-edited or older store never reaches the policy as garbage.
+	function contextSettings() {
+		return ContextSettings.normalize(getPrefs().context);
+	}
+
+	// Seconds since a bot's session last changed, as the compaction runner measured it; 0 when unknown, so an unseen
+	// session counts as active and keeps its cache.
+	function idleOf(bot) {
+		const entry = bot != null && bot.sessionId != null ? contextState.lastActivity[bot.sessionId] : undefined;
+		const at = entry != null && typeof entry.at === "number" ? entry.at : null;
+		return at == null ? 0 : Math.max(0, Math.floor(Date.now() / 1000) - at);
+	}
+
+	// The busy rule tickLive uses: a turn running, or one waiting on the user (permission or question).
+	function sessionBusy(session) {
+		if (session == null) {
+			return false;
+		}
+		const status = typeof session.status === "string" ? session.status : null;
+		return session.busy === true || status === "busy" || status === "waiting-permission" || status === "waiting-question";
+	}
+
+	// Saves a bot and rewrites its files shortly after, once for a burst of edits. `reason` says why (prompt-sync.js):
+	// what the bot learns on its own is held back while its session is warm; anything else is written at once.
 	const pendingWrite = {};
 	const pendingRename = {};
-	function saveBot(id, patch, quiet) {
+	const pendingReasons = {};
+	function saveBot(id, patch, quiet, reason) {
 		const before = getBots()[id];
 		if (before == null) {
 			return;
@@ -1037,6 +1075,9 @@ module.exports = plugin.defineWindow((ctx) => {
 		if (patch.name != null && patch.name !== before.name) {
 			pendingRename[id] = true;
 		}
+		const reasons = pendingReasons[id] ?? [];
+		reasons.push(typeof reason === "string" ? reason : "user");
+		pendingReasons[id] = reasons;
 		if (pendingWrite[id]) {
 			return;
 		}
@@ -1044,9 +1085,29 @@ module.exports = plugin.defineWindow((ctx) => {
 		task.spawn(async () => {
 			await task.wait(0.6);
 			delete pendingWrite[id];
+			const burst = pendingReasons[id] ?? [];
+			delete pendingReasons[id];
 			const bot = getBots()[id];
 			if (bot == null) {
 				return;
+			}
+			if (contextSettings().deferPrompt && !pendingRename[id]) {
+				// One immediate reason in the burst makes the whole write immediate.
+				const deferred = burst.length > 0 && burst.every((r) => PromptSync.DEFERRED.includes(r));
+				const session = bot.sessionId != null ? sessions.Get(bot.sessionId) : null;
+				const planned = PromptSync.plan(promptPending, {
+					botId: id,
+					reason: deferred ? burst[0] : "user",
+					now: Math.floor(Date.now() / 1000),
+					idleS: idleOf(bot),
+					busy: sessionBusy(session),
+					hasSession: bot.sessionId != null,
+				});
+				promptPending = planned.state;
+				if (!planned.write) {
+					// The record is saved; only the agent file waits. The fact is already in this session's context.
+					return;
+				}
 			}
 			if (pendingRename[id]) {
 				delete pendingRename[id];
@@ -1086,7 +1147,7 @@ module.exports = plugin.defineWindow((ctx) => {
 		if (memories == null) {
 			return [false, reason];
 		}
-		saveBot(id, { memories, archive }, origin !== "manual");
+		saveBot(id, { memories, archive }, origin !== "manual", origin === "automatic" ? "memory-auto" : "user");
 		return [true, null];
 	}
 
@@ -1181,6 +1242,10 @@ module.exports = plugin.defineWindow((ctx) => {
 					}
 					if (newest !== cursor) {
 						updateBot(bot.id, { memoryCursor: newest });
+						if (session == null) {
+							// Not held here, yet it moved: a held-back prompt rewrite must wait for this chat to rest.
+							externalActivity[bot.id] = Math.floor(Date.now() / 1000);
+						}
 					}
 				}
 			}
@@ -1207,54 +1272,33 @@ module.exports = plugin.defineWindow((ctx) => {
 	// It lives in the record, not only in topics/handoff.md, so the agent file carries it; memory itself is only read.
 	// Returns false when there is nothing to hand off.
 	async function writeHandoff(bot) {
-		const work = bot.openWork ?? [];
-		const open = [];
-		for (const item of work) {
-			if (item.done !== true && Model.trim(item.text) !== "") {
-				open.push(item);
+		// The user's own last requests travel word for word (handoff.js): a fresh chat must not lose what was asked.
+		let lastUser = [];
+		if (bot.sessionId != null) {
+			// 100, as reviewMemories reads: a long tool turn can push the user's message out of a smaller window. A
+			// failed read only loses the quotes; it must never block the new conversation.
+			try {
+				const [messages] = await Chat.recent(deps, bot.sessionId, 100);
+				lastUser = Handoff.lastUserTexts(messages, Model, 3);
+			} catch (e) {
+				lastUser = [];
 			}
 		}
-		const memories = bot.memories ?? [];
-		const recent = [];
-		// The last ten memories (Luau: indices max(1, n - 9) .. n, here 0-based).
-		for (let index = Math.max(0, memories.length - 10); index < memories.length; index++) {
-			recent.push(memories[index]);
-		}
-		if (open.length === 0 && recent.length === 0) {
+		// Model.HANDOFF_LIMIT is a byte budget, the same the memory gets: a brief, not a document.
+		const text = Handoff.build(bot, { now: Model.now(), limitBytes: Model.HANDOFF_LIMIT, lastUserMessages: lastUser, Model });
+		if (text === "") {
 			return false;
 		}
-		const lines = ["# Handoff", Model.day(Model.now()), ""];
-		if (open.length > 0) {
-			lines.push("## Open work");
-			for (const item of open) {
-				lines.push(Model.workLine(item));
-			}
-			lines.push("");
-		}
-		if (recent.length > 0) {
-			lines.push("## Recent facts");
-			for (const memory of recent) {
-				lines.push(Model.factLine(memory));
-			}
-			lines.push("");
-		}
-		if (open.length > 0) {
-			lines.push("## Next");
-			for (const item of open) {
-				lines.push("- " + Model.oneLine(item.text));
-			}
-		}
-		let text = lines.join("\n");
-		// Model.HANDOFF_LIMIT is a byte budget, the same the memory gets: a brief, not a document. A long one is trimmed
-		// at a line break so the markdown does not end mid-fact.
-		const cut = cutBytes(text, Model.HANDOFF_LIMIT);
-		if (cut !== text) {
-			const lineEnd = cut.lastIndexOf("\n");
-			text = lineEnd >= 0 ? cut.slice(0, lineEnd + 1) : cut;
-		}
 		updateBot(bot.id, { handoff: text, handoffAt: Model.now() });
-		// Written before the session exists: the agent file the new session loads already carries the brief.
-		await writeBot(bot.id);
+		// Written before the session exists: the agent file the new session loads already carries the brief. A write
+		// already in flight for this bot re-reads the record when it finishes, so wait for it before going on.
+		const err = await writeBot(bot.id);
+		for (let attempt = 0; attempt < 50 && writing[bot.id]; attempt++) {
+			await task.wait(0.1);
+		}
+		if (err != null) {
+			fail(err);
+		}
 		return true;
 	}
 
@@ -1545,6 +1589,12 @@ module.exports = plugin.defineWindow((ctx) => {
 		const nextBots = { ...getBots() };
 		delete nextBots[bot.id];
 		delete live[bot.id];
+		// Per-bot bookkeeping of the context work: a bot made later with the same id must start clean.
+		promptPending = PromptSync.clear(promptPending, bot.id);
+		delete foldedBots[bot.id];
+		delete externalActivity[bot.id];
+		delete pendingRename[bot.id];
+		delete pendingReasons[bot.id];
 		setBots(nextBots);
 		setPref("selected", undefined);
 		if (getPrefs().mainBot === bot.id) {
@@ -1581,30 +1631,125 @@ module.exports = plugin.defineWindow((ctx) => {
 		}
 	});
 
-	// Proactive compaction: at 65 % of the window the next turn spends its room on the old history, so the bot folds
-	// it into a summary before the user has to think about it. Never in render, never while a turn runs, and at most
-	// once every 10 minutes per session; 1.13 may not serve /compact (404) and the try swallows that quietly.
-	const lastCompact = {};
+	// Proactive compaction (context-runner.js, context-policy.js): every turn resends the whole session, so a bot's chat
+	// is folded once it reaches the smaller of a fixed cap (200k by default) and half the model window, or earlier when
+	// it sits idle with 100k+ before the prompt cache expires. One request per check, never while a turn runs; a failure
+	// backs off 60 s, 5 min, 15 min and shows in the panel instead of retrying silently forever.
+	function onContextEvent(evt) {
+		const bot = evt.botId != null ? getBots()[evt.botId] : null;
+		const name = bot != null ? bot.name : "";
+		if (evt.kind === "compact-failed") {
+			// One toast per failure streak; the panel keeps the error and the next retry in view.
+			if (evt.failures === 1) {
+				toast.Show({ title: t("toast.compact.failed"), description: name + ": " + String(evt.error ?? ""), variant: "error" });
+			}
+		} else if (evt.kind === "host-compacted" || evt.kind === "compacted") {
+			// A fold landed (ours, "compacted", or the host's own): a held-back prompt rewrite costs nothing extra now.
+			if (evt.botId != null) {
+				foldedBots[evt.botId] = true;
+			}
+		} else if (evt.kind === "compact-queued") {
+			// Accepted; it lands with the bot's next turn. Nothing to say yet.
+			return;
+		} else if (evt.kind === "suggest-fresh") {
+			toast.Show({ title: t("toast.fresh.suggest"), description: name, variant: "default" });
+		}
+		changed.Fire();
+	}
+
+	// Writes the agent files whose rewrite was held back, once it no longer costs a warm cache.
+	async function flushPrompts() {
+		for (const id of Object.keys(promptPending)) {
+			const bot = getBots()[id];
+			if (bot == null) {
+				promptPending = PromptSync.clear(promptPending, id);
+				continue;
+			}
+			const session = bot.sessionId != null ? sessions.Get(bot.sessionId) : null;
+			const busy = sessionBusy(session);
+			if (busy) {
+				// Never mid-turn: the next step would pay for the whole prompt again. A fold stays noted for later.
+				continue;
+			}
+			const now = Math.floor(Date.now() / 1000);
+			// A session this window does not hold has no measured activity: count from the later of when the change was
+			// held back and when that chat last moved, so a busy chat elsewhere keeps its cache too.
+			const held = PromptSync.pending(promptPending, id);
+			let idleS = idleOf(bot);
+			if (session == null) {
+				const since = held != null && typeof held.since === "number" ? held.since : now;
+				idleS = now - Math.max(since, externalActivity[id] ?? 0);
+			}
+			const due = PromptSync.due(promptPending, { botId: id, now, idleS, busy, compacted: foldedBots[id] === true });
+			if (due || !contextSettings().deferPrompt) {
+				// writeFiles clears the pending entry once the write lands; a failed write keeps it for the next check.
+				const err = await writeBot(id);
+				server.Invalidate("/api/agent");
+				if (err != null) {
+					fail(err);
+				}
+			}
+		}
+		for (const id of Object.keys(foldedBots)) {
+			if (promptPending[id] == null) {
+				delete foldedBots[id];
+			}
+		}
+	}
+
 	task.spawn(async () => {
 		while (!disposed) {
 			await task.wait(30);
-			for (const bot of Object.values(getBots())) {
-				const id = bot.sessionId;
-				const session = id != null ? sessions.Get(id) : null;
-				if (id != null && session != null && session.busy !== true) {
-					const [used, limit] = Chat.contextOf(deps, session);
-					// Wall-clock seconds: the CPU clock barely moves while the app waits between turns.
-					const now = Math.floor(Date.now() / 1000);
-					const last = lastCompact[id];
-					if (limit > 0 && used / limit >= 0.65 && (last == null || now - last > 600)) {
-						lastCompact[id] = now;
-						try {
-							await Chat.compact(deps, id);
-						} catch (e) {
-							// 404 on 1.13 is expected; ignore.
-						}
+			try {
+				const all = getBots();
+				contextState = await ContextRunner.tick(
+					{
+						bots: all,
+						getSession: (id) => sessions.Get(id),
+						contextOf: (session) => Chat.contextOf(deps, session),
+						compact: (id) => Chat.compact(deps, id),
+						// When the session's last step ran (ms): idleness that survives reloads and other windows.
+						activityAt: (session) =>
+							typeof session.usageCreated === "number" && session.usageCreated > 0 ? Math.floor(session.usageCreated / 1000) : undefined,
+						// Wall-clock seconds: the CPU clock barely moves while the app waits between turns.
+						now: () => Math.floor(Date.now() / 1000),
+						settings: contextSettings(),
+						policy: ContextPolicy,
+						ledger: ContextLedger,
+						onEvent: onContextEvent,
+					},
+					contextState,
+				);
+				const liveSessions = [];
+				for (const bot of Object.values(all)) {
+					if (bot.sessionId != null) {
+						liveSessions.push(bot.sessionId);
 					}
 				}
+				// Sessions no bot owns any more (deleted bot, new conversation) leave all three maps.
+				const keep = new Set(liveSessions);
+				const only = (map) => {
+					const out = {};
+					for (const [key, value] of Object.entries(map ?? {})) {
+						if (keep.has(key)) {
+							out[key] = value;
+						}
+					}
+					return out;
+				};
+				contextState = {
+					...contextState,
+					ledger: ContextLedger.prune(contextState.ledger, liveSessions),
+					policyBySession: only(contextState.policyBySession),
+					lastActivity: only(contextState.lastActivity),
+				};
+			} catch (e) {
+				// One bad pass must not stop the loop; the next check reads everything again.
+			}
+			try {
+				await flushPrompts();
+			} catch (e) {
+				// Same: a failed write is retried on the next check.
 			}
 		}
 	});
@@ -1933,6 +2078,17 @@ module.exports = plugin.defineWindow((ctx) => {
 		addMemory,
 		editMemory,
 		newConversation,
+		// Context section of the panel: read-only status in render, settings through the prefs store.
+		contextStatus: (bot) => {
+			const session = bot.sessionId != null ? sessions.Get(bot.sessionId) : undefined;
+			const [used, limit] = Chat.contextOf(deps, session);
+			return ContextRunner.status(contextState, bot.sessionId, ContextPolicy, contextSettings(), used, limit);
+		},
+		contextSettings,
+		setContextSetting: (key, value) => {
+			setPref("context", ContextSettings.set(getPrefs().context, key, value));
+		},
+		ContextSettings,
 		moveChat,
 		setBotsRoot,
 		setRemoteBots,

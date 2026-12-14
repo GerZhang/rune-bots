@@ -1266,6 +1266,32 @@ function routinesSection(view, bot, props, ed) {
             text: deps.t("routines.runNow"),
             variant: "neutral",
             onPress: async () => {
+              // A subagent routine runs through the host's own scheduler, so "Run now" lands in a throwaway child
+              // session exactly like a scheduled run, instead of growing the bot's continuous chat.
+              // Where it runs: routineMeta first (a host may list an automation without its action), as openDraft does.
+              const action = automation.action;
+              const to = typeof action === "object" && action !== null ? action.to : undefined;
+              const stored = (bot.routineMeta ?? {})[automation.id];
+              const runIn =
+                stored != null && stored.runIn != null
+                  ? Routines.runInOf(stored.runIn)
+                  : typeof to === "object" && to !== null && typeof to.subagent === "string"
+                    ? "subagent"
+                    : "chat";
+              if (runIn === "subagent") {
+                let runErr = null;
+                try {
+                  runErr = await Chat.automationAction(deps, "run", automation.id);
+                } catch (e) {
+                  runErr = e instanceof Error ? e.message : String(e);
+                }
+                if (runErr == null) {
+                  deps.toast.Show({ title: deps.t("routines.ran", { name: String(automation.name ?? "") }), variant: "success" });
+                  return;
+                }
+                // The host would not run it: say so, then fall back to the chat as before.
+                deps.toast.Show({ title: deps.t("toast.error"), description: runErr, variant: "error" });
+              }
               await deps.runRoutine(bot, String(automation.name ?? ""), routinePrompt(String(automation.name ?? ""), prompt, true));
             },
           }),
@@ -1478,15 +1504,59 @@ function conversation(view, bot) {
   // Read once, in render, so the row and the host's own session stay in step (Sessions.Get registers the dependency).
   const session = bot.sessionId != null ? deps.sessions.Get(bot.sessionId) : undefined;
   const [used, limit] = Chat.contextOf(deps, session);
-  // The same line init.luau's background check compacts at, so the number explains when it will act on its own.
-  const contextLine =
-    used > 0 && limit > 0
-      ? deps.t("config.context.value", {
-          percent: String(Math.floor((used / limit) * 100)),
-          used: String(Math.trunc(used)),
-          limit: String(Math.trunc(limit)),
-        })
-      : deps.t("config.context.unknown");
+  // The compaction status and settings are injected by init.js: reading them through guards keeps a host
+  // without them on the previous panel instead of throwing during render.
+  const status = typeof deps.contextStatus === "function" ? deps.contextStatus(bot) : undefined;
+  const contextSettings = typeof deps.contextSettings === "function" ? deps.contextSettings() : undefined;
+  const settings = typeof contextSettings === "object" && contextSettings !== null ? contextSettings : undefined;
+  // The threshold the background check compacts at, shown in k so the row explains when it will act on its own:
+  // the policy reports tokens, but a threshold below 1000 can only already be expressed in k.
+  const threshold =
+    status !== null &&
+    typeof status === "object" &&
+    typeof status.threshold === "number" &&
+    status.threshold > 0
+      ? status.threshold
+      : 0;
+  const at = threshold > 0 ? (threshold >= 1000 ? String(Math.round(threshold / 1000)) + "k" : String(threshold)) : "";
+  let contextLine;
+  if (used > 0 && limit > 0 && at !== "") {
+    contextLine = deps.t("config.context.value2", {
+      percent: String(Math.floor((used / limit) * 100)),
+      used: String(Math.trunc(used)),
+      limit: String(Math.trunc(limit)),
+      at,
+    });
+  } else if (used > 0 && limit === 0 && at !== "") {
+    // No known model window, but a fixed threshold still tells the user when compaction will happen.
+    contextLine = deps.t("config.context.unknownLimit", {
+      used: String(Math.trunc(used)),
+      at,
+    });
+  } else if (used > 0 && limit > 0) {
+    contextLine = deps.t("config.context.value", {
+      percent: String(Math.floor((used / limit) * 100)),
+      used: String(Math.trunc(used)),
+      limit: String(Math.trunc(limit)),
+    });
+  } else {
+    contextLine = deps.t("config.context.unknown");
+  }
+  if (status !== null && typeof status === "object" && status.pending === true) {
+    // The host queues a fold for the bot's next turn; say so, or the number would look stuck.
+    contextLine = contextLine + deps.t("routines.separator") + deps.t("config.compact.queued");
+  }
+  if (
+    status !== null &&
+    typeof status === "object" &&
+    typeof status.lastOkAt === "number" &&
+    status.lastOkAt > 0
+  ) {
+    // Minutes since the last successful compaction, plus the running total: proof the fold is actually helping.
+    const ago = Math.max(0, Math.floor((Date.now() / 1000 - status.lastOkAt) / 60));
+    contextLine =
+      contextLine + deps.t("routines.separator") + deps.t("config.compact.last", { ago, count: status.compactions ?? 0 });
+  }
   const rows = [
     ui.settingsRow(
       {
@@ -1532,6 +1602,111 @@ function conversation(view, bot) {
     ),
     ui.settingsRow({ id: "context", title: deps.t("config.context"), description: contextLine }),
   ];
+  // Global compaction preferences rather than per-bot ones: drawn only when init.js injected the settings and
+  // the setter, so a missing setter never leaves a control that cannot save.
+  if (settings != null && typeof deps.setContextSetting === "function") {
+    if (
+      deps.ContextSettings != null &&
+      Array.isArray(deps.ContextSettings.COMPACT_AT_OPTIONS) &&
+      typeof deps.ContextSettings.optionLabel === "function"
+    ) {
+      const compactOptions = [];
+      for (const value of deps.ContextSettings.COMPACT_AT_OPTIONS) {
+        // The select round-trips values as text; fromSelect reads that text back to the stored option.
+        compactOptions.push({ value: String(value), label: deps.ContextSettings.optionLabel(value, deps.t) });
+      }
+      rows.push(
+        ui.settingsRow(
+          { id: "compactAt", title: deps.t("config.compactAt"), description: deps.t("config.compactAt.description") },
+          ui.select({
+            key: "compactAt",
+            // A stored size that is not one of the options (hand-edited) shows the default instead of a blank control.
+            value: deps.ContextSettings.COMPACT_AT_OPTIONS.includes(settings.compactAt)
+              ? String(settings.compactAt)
+              : String(deps.ContextSettings.DEFAULTS?.compactAt ?? 200000),
+            options: compactOptions,
+            onChange: (event) => {
+              const text = event.value ?? "";
+              const value =
+                typeof deps.ContextSettings.fromSelect === "function" ? deps.ContextSettings.fromSelect(text) : text;
+              if (value !== undefined) {
+                deps.setContextSetting("compactAt", value);
+              }
+            },
+          }),
+        ),
+      );
+    }
+    rows.push(
+      ui.settingsRow(
+        {
+          id: "idleCompact",
+          title: deps.t("config.idleCompact"),
+          description: deps.t("config.idleCompact.description"),
+        },
+        ui.switch({
+          key: "idleCompact",
+          checked: settings.idleCompact === true,
+          label: deps.t("config.idleCompact"),
+          onChange: (event) => {
+            deps.setContextSetting("idleCompact", event.checked === true);
+          },
+        }),
+      ),
+      ui.settingsRow(
+        {
+          id: "deferPrompt",
+          title: deps.t("config.deferPrompt"),
+          description: deps.t("config.deferPrompt.description"),
+        },
+        ui.switch({
+          key: "deferPrompt",
+          checked: settings.deferPrompt === true,
+          label: deps.t("config.deferPrompt"),
+          onChange: (event) => {
+            deps.setContextSetting("deferPrompt", event.checked === true);
+          },
+        }),
+      ),
+    );
+  }
+  if (
+    status !== null &&
+    typeof status === "object" &&
+    typeof status.lastError === "string" &&
+    status.lastError !== ""
+  ) {
+    // A failed compaction must not be silent: the error is the title, and the next retry (when one is booked)
+    // is the description. Seconds are rounded up so a pending retry never reads as "in 0s".
+    rows.push(
+      ui.settingsRow({
+        id: "compactFailed",
+        title: deps.t("config.compact.failed", { count: status.failures ?? 0, error: status.lastError }),
+        description:
+          typeof status.nextTryAt === "number" && status.nextTryAt > Date.now() / 1000
+            ? deps.t("config.compact.retryIn", {
+                s: Math.max(0, Math.ceil(status.nextTryAt - Date.now() / 1000)),
+              })
+            : undefined,
+      }),
+    );
+  }
+  if (status !== null && typeof status === "object" && status.suggestFresh) {
+    // Folding is not shrinking (or keeps failing): offer the same fresh start as the session row instead of
+    // another fold that is unlikely to rescue this chat.
+    rows.push(
+      ui.settingsRow(
+        { id: "freshSuggest", title: deps.t("config.fresh.suggest") },
+        ui.button({
+          text: deps.t("config.newConversation"),
+          variant: "neutral",
+          onPress: async () => {
+            await deps.newConversation(bot);
+          },
+        }),
+      ),
+    );
+  }
   const folder = bot.directory;
   if (typeof folder === "string" && folder !== "") {
     rows.push(
