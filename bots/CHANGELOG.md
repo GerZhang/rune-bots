@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.7.5 - 2026-12-13
 
 ### Context: lighter sessions on the OpenCode Go plan
 
