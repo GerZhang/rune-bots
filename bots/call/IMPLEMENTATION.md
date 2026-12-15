@@ -75,8 +75,7 @@ Status:
   public `rune-bots` repo, nor its locale keys, nor the `init.js` hooks (which is why `init.js` loads it with an
   optional `require` so the public tree works without the folder).
 - **Optional at runtime.** `init.js` wraps `require("./call/plugin")` in try/catch; a missing folder, a broken module or
-  a host without the services it needs leaves the rest of the plugin untouched. The `.luau` tree has no call feature on
-  purpose (only the JavaScript tree is checked in the app).
+  a host without the services it needs leaves the rest of the plugin untouched.
 - **Working pieces (observed on the user's machine):** the call page opens in Rune's embedded browser pane and paints
   the bot; the Fish path is the one that has been used for real calls. ElevenLabs and OpenAI paths exist and are
   covered by fakes in tests, but a full real call has not been verified with a real key (§11).

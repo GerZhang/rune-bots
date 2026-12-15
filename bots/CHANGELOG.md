@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.8.0 - 2026-12-15
+
+### EdgeDock and remote bots in one Bots
+
+- **EdgeDock (Windows):** chat with bots from a small always-on-top window docked to a screen edge. Open it from
+  Bots settings or the command palette (**Bots · Open EdgeDock**). Its row picks size, edge and alignment, starts
+  with Rune on Windows, and launches the bundled EdgeDock.Bots.v2.exe from the Bots data folder. The dock reuses
+  the bot's own chat: it can attach images, PDFs and plain text, switch the bot's model, and shows when the dock is
+  already open in another Rune window.
+- **Remote bots companion (from rune-bots 0.7.4/0.7.5):** bot files and OpenCode API calls can go to a companion
+  server when a remote URL/token is configured; see remote-server/README.md.
+- **Call-end fixes:** the call server recovers after it exits or stops answering, late thinking results are spoken,
+  the call persona does not think aloud, and call-end summaries run as a tool-less model call with a BetterUI card
+  when that plugin is active (no summary turn posted into the bot's chat).
+- **Windows writer fix (0.7.4):** PowerShell scripts are passed as UTF-16LE base64 via -EncodedCommand.
+
 ## 0.7.5 - 2026-12-13
 
 ### Context: lighter sessions on the OpenCode Go plan
@@ -68,7 +84,7 @@
 
 ### Voice calls
 
-- **Zero-tunnel Client Tools:** all four providers — **Fish Audio**, **OpenAI**, **ElevenLabs** and **Grok / xAI** —
+- **Zero-tunnel Client Tools:** all four providers â€” **Fish Audio**, **OpenAI**, **ElevenLabs** and **Grok / xAI** â€”
   run `think_with_opencode` as a Client Tool inside the page, over the call's own real-time channel. The provider asks
   the page for the answer and the page reaches the loopback server, so a call needs only the provider key: no public
   URL and no exposed port.
@@ -157,7 +173,7 @@ x86_64 with `dev/test-platform.js` (30/30). Not yet tried in the Rune app on Lin
 - `dev/check.sh` is a dependency-free POSIX checker: `sh dev/check.sh` runs `dev/test-platform.js` and verifies the
   platform markers and manifest in both trees.
 - **Memory path on Linux.** The bot panel's memory file row joined the path with a backslash, so Linux showed
-  `…/bots/<id>\MEMORY.md`. It now uses the same separator as the folder. Display only; the files were always written
+  `â€¦/bots/<id>\MEMORY.md`. It now uses the same separator as the folder. Display only; the files were always written
   to the right place.
 - Both trees carry the change; on Windows only the JavaScript tree runs in the current Rune.
 
@@ -257,11 +273,11 @@ Settings > Bots > **Sidebar layout** picks how many bots share the left sidebar:
 - **Complete memory writes.** The writer deletes and rewrites every topic file, so `writePack` now includes `handoff.md` and `open-work.md` on every write, along with the existing topic files.
 - i18n 288/288 in both locales.
 
-## 0.1.0 — 2026-12-01
+## 0.1.0 â€” 2026-12-01
 
 First public release: persistent bots with one continuous chat each, animated avatars, routines, per-bot memory, sidebar tiles, a per-bot settings panel and the main bot's `bots_*` tools.
 
-### Review round 01 — security and robustness
+### Review round 01 â€” security and robustness
 
 - **C1** Validate bot ids before any PowerShell file operation, confine paths to the bot's own folder and remove only known files instead of a recursive delete.
 - **C2** Create a replacement routine before deleting the old one, so a failed create no longer loses the routine; undo the new one if the delete fails.
@@ -278,20 +294,21 @@ First public release: persistent bots with one continuous chat each, animated av
 - **M5** Use a localized separator in routine and activity details.
 - **B1 / B2** Declare Windows-only support in the manifest and add a user README and this changelog.
 
-### Review round 02 — invisible memory
+### Review round 02 â€” invisible memory
 
-- **A1** A bot now saves what it learns as a hidden HTML comment (`<!-- remember topic: fact -->`) at the end of its reply; the chat no longer shows the note. Replies that still carry the old `<remember topic="…">` tag are read, and bot-to-bot replies strip both formats.
+- **A1** A bot now saves what it learns as a hidden HTML comment (`<!-- remember topic: fact -->`) at the end of its reply; the chat no longer shows the note. Replies that still carry the old `<remember topic="â€¦">` tag are read, and bot-to-bot replies strip both formats.
 - **A5** Memories are learned only from the user's own messages. A reply to another bot or to a routine no longer teaches, and routines store a `[Routine: name]` marker in their prompt (hidden in the editor) so their turns are not mistaken for the user.
 - The memory help text in the panel no longer names the tag, so the feature stays invisible in the UI.
 
-### Before 0.1.0 — data and privacy
+### Before 0.1.0 â€” data and privacy
 
 - **M10** Send the memory files over stdin instead of the Windows environment, so a bot with many topics no longer stops saving its memory silently at the ~32 KB environment cap.
 - **M9** Recognise more secrets before saving a memory: Google, GitLab, npm, PyPI, Stripe and webhook keys, and short numeric secrets such as a PIN, CVV, SSN, DNI or card number.
 - **Base prompt** A bot created before bases existed (or an adopted agent without one) now inherits **Build** instead of starting at "## Your memory"; new editable bots default to Build too.
 
-### Review round 03 — independent Cursor (Grok) pass
+### Review round 03 â€” independent Cursor (Grok) pass
 
 - **Memory window:** the review reads the newest 100 messages (was 20), so a long turn cannot push the user message that started it out of the window and lose the fact.
 - **Read-only and Plan:** deny the `task` tool (a subagent runs with its own permissions) and stop promising plan files that a read-only bot cannot write.
 - **File safety:** reject a bot folder or `topics/` that is a reparse point (junction) and check every file before deleting it, so a junction cannot redirect a memory wipe.
+

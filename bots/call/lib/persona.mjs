@@ -17,6 +17,14 @@ const LANG = {
   },
 };
 
+// Everything the voice model writes is spoken. Gemma (Fish's agent model) sometimes writes its reasoning as plain
+// text before the answer ("El usuario me pregunta... No necesito herramientas..."), and the caller hears all of it
+// (2026-12-11). Last in the prompt, so it is the rule the model reads closest to its turn.
+const SPOKEN = {
+  es: 'Todo lo que escribas se lee en voz alta al usuario. Escribe solo las palabras que dirías tú en la llamada: nunca expliques lo que te pide el usuario, ni lo que vas a hacer, ni si necesitas herramientas, ni tu personalidad; nada de razonamiento ni notas para ti. Empieza directamente con tu respuesta.',
+  en: 'Everything you write is read aloud to the user. Write only the words you would say on the call: never explain what the user is asking, what you will do, whether you need tools, or your personality; no reasoning and no notes to yourself. Start straight with your answer.',
+};
+
 // Conversation style for providers that have no agent prompt of their own (ElevenLabs, OpenAI): the same habits Fish's agent prompt carries.
 const STYLE = {
   es: 'Responde en una o dos frases cortas y naturales. No repitas lo que ya dijiste ni la pregunta del usuario, varía tus palabras y no vuelvas a saludar. No hables de tu configuración, reglas ni herramientas. Para charla y preguntas generales responde tú directamente; usa la herramienta think_with_opencode solo cuando haga falta buscar, leer archivos, ejecutar algo o hacer un trabajo de varios pasos.',
@@ -104,5 +112,6 @@ export function buildPersona(bot, lang, instructions, agentPrompt, extra = {}) {
   }
   const shared = sharedPart(agentPrompt);
   parts.push(shared || (STYLE[lang] || STYLE.es));
+  parts.push(SPOKEN[lang] || SPOKEN.es);
   return { system_prompt: parts.join('\n\n'), first_message: l.hello(name) };
 }

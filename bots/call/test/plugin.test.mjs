@@ -188,7 +188,7 @@ function tArgs(key, args) {
 	const [again, againWhy] = await call.ensure(bots.b1);
 	assert.equal(again, url);
 	assert.equal(againWhy, null);
-	assert.equal(order.filter((step) => step === "health").length, 1, "the second ensure reuses the child");
+	assert.equal(order.filter((step) => step === "health").length, 2, "the second ensure checks the running child once and reuses it");
 	assert.equal(processService.state.spawns.length, 1);
 
 	const [tab, tabWhy] = await call.attach(bots.b1);
@@ -573,6 +573,32 @@ for (const closeOnHangup of [false, true]) {
 	assert.deepEqual(callprefs.write(base, "fishKey", "fish-key-2"), base, "write stores no key");
 	assert.deepEqual(callprefs.read(null), {});
 	assert.deepEqual(callprefs.write(null), {});
+}
+
+// A server that goes away after it came up is not handed out again: an exit, or a dead health check, starts a new one.
+{
+	const order = [];
+	const system = makeSystem([4601, 4678, 4602, 4679, 4603, 4680]);
+	const exits = [];
+	const processService = makeProcess(false);
+	const spawn = processService.Spawn;
+	processService.Spawn = (spec) => { const h = spawn(spec); h.Exited = { Connect: (fn) => exits.push(fn) }; return h; };
+	let alive = true;
+	const http = { async FetchAsync() { order.push("health"); return alive ? { ok: true, status: 200, json: { ok: true } } : { ok: false, status: 0, json: null }; } };
+	const ctx = makeCtx({ system, process: processService, http, browser: makeBrowser(order, {}), toast: makeToast([]) });
+	const call = plugin.create(ctx, { t: (key) => key, log: () => {} });
+	const [first] = await call.ensure(bots.b1);
+	assert.ok(first);
+	for (const fn of exits) fn({ code: 1 });
+	const [second] = await call.ensure(bots.b1);
+	assert.ok(second);
+	assert.equal(processService.state.spawns.length, 2, "an exited server is replaced");
+	alive = false;
+	const pending = call.ensure(bots.b1);
+	setTimeout(() => { alive = true; }, 20);
+	const [third] = await pending;
+	assert.ok(third);
+	assert.equal(processService.state.spawns.length, 3, "a server that stopped answering is replaced");
 }
 
 console.log(

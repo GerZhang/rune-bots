@@ -192,7 +192,8 @@ export function createThink({ generate, run, botFor, answers, token, models, def
       clearTimeout(waitTimer);
       if (first.item) { answers.add(sid, first.item); return ok({ status: 'done', summary: first.item.summary, note: 'La respuesta completa ya está en el chat del usuario. Di solo este resumen, muy corto, y no repitas los detalles.' }); }
       if (first.error) { console.error('think[bot]:', first.error?.name, String(first.error?.message || first.error).slice(0, 200)); return ok({ status: 'failed', summary: 'No pude hacerlo ahora mismo.' }); }
-      work.then((item) => answers.add(sid, item), (e) => console.error('think[bot late]:', String(e?.message || e).slice(0, 200)));
+      // late: the voice already said "still working"; the page hands it the result when it lands.
+      work.then((item) => answers.add(sid, item && { ...item, late: true }), (e) => console.error('think[bot late]:', String(e?.message || e).slice(0, 200)));
       return ok({ status: 'working', summary: 'Sigo trabajando en ello; te dejo el resultado en el chat cuando termine.', note: 'Dile al usuario, con tus palabras y muy breve, que sigues con ello y que el resultado aparecerá en el chat.' });
     }
     const ac = new AbortController(); const timer = setTimeout(() => ac.abort(), timeoutMs); const t0 = Date.now();
@@ -208,8 +209,9 @@ export function createThink({ generate, run, botFor, answers, token, models, def
     } finally { clearTimeout(timer); }
   }
   /**
-   * End of a call: the same bot session writes a 3-6 line summary of what was said and it is added to the chat as
-   * `kind: 'call-summary'`. Never throws, bounded by `summaryMs` (60 s); the caller does not await it (hangup never waits).
+   * End of a call: the call's own session writes a 3-6 line summary (a tool-less model call when the call ran in the
+   * bot's persistent chat, so nothing is posted there) of what was said, kept in the call's answers as
+   * `kind: 'call-summary'` for the call page. Never throws, bounded by `summaryMs` (60 s); the caller does not await it (hangup never waits).
    * Then the call's session is dropped.
    */
   async function endCall(sid, { transcript } = {}) {
@@ -223,8 +225,15 @@ export function createThink({ generate, run, botFor, answers, token, models, def
       const asked = answers.model(sid); const model = models.includes(asked) ? asked : defaultModel;
       const ac = new AbortController(); const cap = setTimeout(() => ac.abort(), summaryMs);
       try {
-        const sessionId = await sessionFor(sid, bot, model); // the session of this call: its turns, then this summary
-        const raw = await run({ model, agent: bot.agent, directory: bot.directory, ...(sessionId ? { sessionId } : {}), text: buildSummaryPrompt(lines), signal: ac.signal });
+        // The summary is backend work: in the bot's persistent chat it would post the summary prompt and its reply as a
+        // turn of their own (the plugin already posts the call card there), so it is a tool-less model call instead.
+        const persistent = typeof bot.sessionId === 'string' && bot.sessionId !== '';
+        let raw;
+        if (persistent && generate) raw = await generate(model, buildSummaryPrompt(lines), ac.signal);
+        else {
+          const sessionId = await sessionFor(sid, bot, model); // the session of this call: its turns, then this summary
+          raw = await run({ model, agent: bot.agent, directory: bot.directory, ...(sessionId ? { sessionId } : {}), text: buildSummaryPrompt(lines), signal: ac.signal });
+        }
         const text = String(raw ?? '').replace(/\r/g, '').trim().slice(0, 1500);
         if (!text) return null;
         console.log(`think[summary ${bot.agent}] ${model} ${text.length}ch`);

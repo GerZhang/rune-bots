@@ -125,7 +125,14 @@ export class CallClient extends EventTarget {
     let after = 0; const seen = new Set();
     while (this.#sid === sid) {
       const r = await this.#api(`/api/answers/${sid}?after=${after}`).catch(() => null);
-      if (r?.ok && Array.isArray(r.data)) for (const a of r.data) { after = Math.max(after, a.id); this.#emit('answer', a); }
+      if (r?.ok && Array.isArray(r.data)) for (const a of r.data) {
+        after = Math.max(after, a.id); this.#emit('answer', a);
+        // A result that landed after the tool answered "still working": nothing tells the voice agent, so the user
+        // waited in silence. Hand it the short summary as a message so it says it now.
+        if (a.late && typeof a.summary === 'string' && a.summary.trim() && this.#sid === sid) {
+          Promise.resolve(this.sendText(`[Resultado listo de think_with_opencode] ${a.summary.trim()}\nCuéntaselo ahora al usuario, muy breve y con tus palabras; los detalles ya están en el chat.`)).catch(() => {});
+        }
+      }
       // Actions a bot is waiting on (e.g. a shell command): shown as cards the user allows or rejects.
       const ap = await this.#api(`/api/approvals/${sid}`).catch(() => null);
       if (ap?.ok && Array.isArray(ap.data)) {

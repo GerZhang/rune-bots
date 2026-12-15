@@ -99,6 +99,22 @@ const throwIf = (fail) => { if (fail) throw new Error('boom'); };
   assert.equal(think.sessionId('D'), null, 'session dropped at the end of the call');
 }
 
+// 4b. a call in the bot's persistent chat: the summary is a tool-less generate call, never a turn in that chat
+{
+  const answers = answersFor(); const runs = []; const gens = [];
+  const run = async (o) => { runs.push(o); return 'Body.\nRESUMEN: plain'; };
+  const generate = async (model, prompt) => { gens.push({ model, prompt }); return 'Se habló del proyecto.\nNada pendiente.'; };
+  const botFor = (id) => ({ agent: id, directory: 'D:/Bots/p', name: 'P', sessionId: 'ses_persistent' });
+  const think = createThink({ generate, run, botFor, answers, token: TOKEN, models: MODELS, defaultModel: MODELS[0] });
+  answers.setBot('P', 'bot-p'); answers.setModel('P', MODELS[0]);
+  await think.execute({ sid: 'P', question: 'hola' });
+  assert.equal(runs[0].sessionId, 'ses_persistent', 'call turns still run in the persistent chat');
+  const item = await think.endCall('P', { transcript: [{ who: 'you', text: 'hola' }] });
+  assert.equal(item?.kind, 'call-summary');
+  assert.equal(runs.length, 1, 'the summary did not prompt the persistent chat');
+  assert.equal(gens.length, 1); assert.match(gens[0].prompt, /Fin de la llamada de voz/);
+}
+
 // 5. a failing summary run never throws, and the session is still dropped
 {
   const { answers, runs, think, bind } = make({ summaryFail: true });
@@ -148,3 +164,18 @@ const throwIf = (fail) => { if (fail) throw new Error('boom'); };
 }
 
 console.log('OK sessions: one session per call via createSession, single-flight lock, summary at hangup, session dropped');
+
+// 9. a result that lands after "still working" is marked late, so the call page hands it to the voice agent
+{
+  const answers = answersFor();
+  const run = async () => { await sleep(60); return 'Body.\nRESUMEN: Ya lo tengo.'; };
+  const botFor = (id) => ({ agent: id, directory: 'D:/Bots/l', name: 'L' });
+  const think = createThink({ generate: async () => '', run, botFor, answers, openSession: async () => 'sess-l', token: TOKEN, models: MODELS, defaultModel: MODELS[0], replyMs: 10 });
+  answers.setBot('L', 'bot-l'); answers.setModel('L', MODELS[0]);
+  const r = await think.execute({ sid: 'L', question: 'busca algo' });
+  assert.equal(r.body.status, 'working');
+  await sleep(120);
+  const late = answers.list('L').at(-1);
+  assert.equal(late?.late, true, 'the late answer is flagged');
+  assert.match(late.summary, /Ya lo tengo/);
+}

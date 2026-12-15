@@ -55,7 +55,7 @@ Origen: https://github.com/anak1n-twelf/rune-bots (última release)
 Destino: %APPDATA%\rune-opencode\plugins\bots
 
 1. Consulta la última release con la API de GitHub. Elige el asset bots-*.zip y descárgalo a una carpeta temporal.
-2. Comprueba que el zip contiene bots/plugin.toml, bots/init.js y bots/init.luau, y lee la versión de plugin.toml.
+2. Comprueba que el zip contiene bots/plugin.toml y bots/init.js, y lee la versión de plugin.toml.
 3. Si el destino existe y es un junction o reparse point, para y avísame: es un checkout de desarrollo y debo
    actualizarlo con git pull. No lo reemplaces.
 4. Si el destino existe como carpeta normal, cópialo antes a %APPDATA%\rune-opencode\plugin-backups\bots-<fecha>.
@@ -144,15 +144,12 @@ solo necesita la clave del proveedor: ni URL pública ni puerto expuesto.
 
 ## Compatibilidad
 
-- **Las dos versiones de Rune con la misma carpeta.** Rune cambió su runtime de plugins de Luau a JavaScript
-  (Psychoscript, CommonJS) en opencode-rune #1913. La carpeta trae los dos árboles: `init.luau` y sus módulos `.luau`
-  para las builds Luau, e `init.js` y sus módulos `.js` para las builds JavaScript. Cada build elige su propia entrada
-  e ignora los archivos del otro lenguaje, así que no hace falta detectar la versión. `plugin.toml` no lleva clave
-  `entry` a propósito: con una, solo funcionaría un runtime.
-- Contrato `1.15`. Una build Luau 1.13 o 1.14 lo carga igual, con un aviso de "newer minor" en el log. Las APIs nuevas
-  se usan tras `ctx.contract` con fallback a 1.13.
-- **El árbol JavaScript es el que avanza.** El árbol Luau se mantiene para quien no haya actualizado Rune y solo recibe
-  correcciones. Locales, iconos y stores son comunes: un bot creado en una build aparece en la otra.
+- **Solo JavaScript.** Rune cambió su runtime de plugins de Luau a JavaScript (Psychoscript, CommonJS) en
+  opencode-rune #1913. La carpeta trae `init.js` y sus módulos `.js`. El árbol `.luau` se retiró el
+  2026-12-08 (decisión: solo cuentan las builds nuevas). `plugin.toml` no lleva clave `entry`; el host carga
+  `init.js`.
+- Contrato `1.15`. Las APIs nuevas se usan tras `ctx.contract` con fallback a 1.13.
+- **El árbol JavaScript es el único.** Locales, iconos y stores son comunes.
 - **Windows y Linux.** El agente y la memoria se escriben como el usuario que lanzó Rune, con PowerShell en Windows y
   `sh` POSIX en Linux. La plataforma que informa el servicio App se fija al arrancar, con una sonda de PowerShell como
   respaldo en los hosts que no la exponen. Arch es la distribución Linux de referencia probada; no se bloquean otras

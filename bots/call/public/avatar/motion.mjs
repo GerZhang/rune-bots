@@ -33,7 +33,7 @@ function mix(a, b, k) {
   return a + (b - a) * k;
 }
 
-// 32-bit multiply (Lua imul in motion.luau), exact for the operands used here.
+// 32-bit multiply (Lua imul), exact for the operands used here.
 function imul(a, b) {
   a = lmod(a, 4294967296);
   b = lmod(b, 4294967296);

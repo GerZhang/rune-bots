@@ -51,7 +51,7 @@ const Prompts = require("./base_prompts");
 
 const M = {};
 
-// The Open Bot Avatar rigs the plugin carries (MIT, Dominik Scholz); the same ids as oba_rigs.luau.
+// The Open Bot Avatar rigs the plugin carries (MIT, Dominik Scholz); the same ids as oba_rigs.js.
 M.AVATARS = [
   "cat", "ghost", "book", "brain", "rocket", "star", "cloud", "shield", "bunny", "camera", "palette", "witch-hat",
   "controller", "barbell", "mug", "lightbulb", "chat", "sprout", "watering-can", "bull", "egg", "magnifier", "paint-brush",
@@ -898,7 +898,11 @@ const PLAN_MODE = [
 
 // OpenCode's provider prompt, chosen by model exactly as SystemPrompt.provider does. A custom
 // agent with its own prompt replaces it, so a bot that inherits Build/Plan carries this text first.
-M.basePrompt = function basePrompt(bot) {
+// Returns null when the model matches no known family, instead of falling back to the generic
+// coding prompt: those bots are companions (conversation, voice, coordination), and agentBody
+// below already gives them their memory, team and voice rules. bot.base alone cannot make that
+// distinction, because owned bots are normalized to "build" on load (see init.js).
+function providerPrompt(bot) {
   const model = asciiLower(bot.model ?? "");
   if (model.includes("muse-spark")) {
     return Prompts.meta;
@@ -924,16 +928,41 @@ M.basePrompt = function basePrompt(bot) {
   if (model.includes("kimi")) {
     return Prompts.kimi;
   }
-  return Prompts.default;
+  return null;
+}
+
+M.basePrompt = function basePrompt(bot) {
+  return providerPrompt(bot) ?? Prompts.default;
+};
+
+// Short base for companion bots whose model matches no vendored family. Composed from the
+// bot's own record (name, description, agent id), never from a fixed list of bots.
+M.companionBase = function companionBase(bot) {
+  const name = M.oneLine(bot.name ?? "") || M.oneLine(bot.agentId ?? "") || "companion bot";
+  const desc = M.oneLine(bot.description ?? "").slice(0, 140);
+  const role = desc !== "" ? " (" + desc + ")" : "";
+  return [
+    "You are " + name + ", a companion bot for conversation and day-to-day help" + role + ".",
+    "Reply in the user's language, naturally and clearly.",
+    "",
+    "## How you work",
+    "- Start from the goal and the why behind a request; ask only what is needed if something is unclear.",
+    "- Be brief by default, but use as much length as the task needs: an explanation, a list or a coordination may need more than a sentence.",
+    "- Find and read the relevant context before editing; group independent tool calls together.",
+    "- If programming, match the existing code's conventions and comment density, and use libraries the project already uses.",
+    "- Verify finished work with the project's tests when there is an obvious way to do so. Do not commit unless asked.",
+    "- Do not expose secrets, keys or tokens in messages, code or logs.",
+  ].join("\n");
 };
 
 // The agent file carries the inherited base prompt first, then Behavior and the generated rules.
-// A bot without a base (one created before bases existed) inherits Build, so it gets the same tools and
-// instructions as the rest instead of starting at "## Your memory".
+// A bot whose model matches a vendored family keeps that coding prompt (Build, or Plan in plan
+// mode); a companion bot on any other model gets the short companion base instead of the generic
+// fallback prompt, followed by the same generated rules.
 M.agentMarkdown = function agentMarkdown(bot, memoryDir, main, options) {
   const front = M.agentFrontmatter(bot, memoryDir);
   const body = M.agentBody(bot, memoryDir, main, options);
-  const base = M.basePrompt(bot);
+  const base = providerPrompt(bot) ?? M.companionBase(bot);
   if (bot.base === "plan") {
     return front + "\n" + base + "\n\n" + PLAN_MODE + "\n\n" + body;
   }

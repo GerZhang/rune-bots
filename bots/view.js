@@ -1451,6 +1451,25 @@ function callSections() {
   ];
 }
 
+function dockOptions() {
+  const layout = deps.dock.layout();
+  if (!layout) return [];
+  const row = (key, labels) => ui.settingsRow({ id: "dock-" + key, title: deps.t("dock." + key) },
+    ui.row({ gap: 4 }, labels.map((label, i) => ui.button({
+      text: deps.t("dock." + label), variant: layout[key] === i ? "contrast" : "ghost",
+      onPress: () => deps.dock.configure(key, i),
+    }))));
+  return [
+    row("size", ["xs", "small", "medium", "large"]),
+    row("edge", ["right", "left", "top"]),
+    row("align", layout.edge === 2 ? ["left", "center", "right"] : ["top", "center", "bottom"]),
+    ui.settingsRow({ id: "dock-startup", title: deps.t("dock.startup") }, ui.switch({
+      key: "dock-startup", label: deps.t("dock.startup"), checked: layout.startup === true,
+      onChange: event => deps.dock.configure("startup", event.checked ? 1 : 0),
+    })),
+  ];
+}
+
 function settings(view, _props) {
   deps.changed.Version();
   const prefs = deps.getPrefs();
@@ -1605,6 +1624,13 @@ function settings(view, _props) {
     }));
   }
   return ui.col({ gap: 14, pad: 16 }, [
+    ...(deps.dock ? [ui.settingsList({ title: deps.t("dock.title") }, [
+      ui.settingsRow({ id: "edgeDock", title: deps.t("dock.enable"), description: deps.t("dock.description") }, ui.switch({
+        key: "edgeDock", label: deps.t("dock.enable"), checked: deps.dock.running(),
+        onChange: (event) => deps.dock.toggle(event.checked === true),
+      })),
+      ...dockOptions(),
+    ])] : []),
     ui.settingsList({ title: deps.t("settings.bots") }, botRows),
     ...(openCallSection != null ? [openCallSection] : []),
     ui.settingsList({ title: deps.t("workspace.title") }, [

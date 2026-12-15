@@ -2,7 +2,7 @@
 
 // Internal, optional: the phone UI that lives in call/ as a Rune feature of the bots plugin. init.js loads this module
 // inside a try/catch, so deleting call/ (or an older host without one of these services) leaves every other
-// registration untouched. The .luau tree has no call feature on purpose.
+// registration untouched.
 //
 // The host gives a plugin no API for its own folder: App:PluginDataDir is the data folder, not the plugin folder. So
 // the call folder is resolved from this module's location (`__dirname`, else `module.filename`), which the JS runtime
@@ -361,6 +361,22 @@ function create(ctx, deps) {
 		}
 		child = handle;
 		port = page;
+		// The server can go away later (killed, crashed, the host reaped it): forget it, so the next call starts a
+		// new one instead of handing out a page whose every fetch fails.
+		try {
+			if (handle.Exited != null && typeof handle.Exited.Connect === "function") {
+				handle.Exited.Connect(() => {
+					if (child === handle) {
+						trace("server exited; next call restarts it");
+						runId++;
+						child = null;
+						port = null;
+					}
+				});
+			}
+		} catch (e) {
+			// The health check in ensurePort still catches a dead server.
+		}
 		watchHangups(page, myRun);
 		return [page, null];
 	}
@@ -551,7 +567,12 @@ function create(ctx, deps) {
 			return [null, fail("call.notReady")];
 		}
 		if (port != null && child != null) {
-			return [port, null];
+			if (await healthy(port)) {
+				return [port, null];
+			}
+			// Running on paper only (no Exited signal reached us): start a fresh one.
+			trace("server not answering on " + port + "; restarting");
+			stop();
 		}
 		if (starting != null) {
 			return await starting;
@@ -795,6 +816,16 @@ function create(ctx, deps) {
 				open = false;
 			}
 			if (open) {
+				// A restarted server may sit on another port: move the page there instead of keeping a dead origin.
+				try {
+					const at = typeof known.Url === "function" ? String(known.Url() || "") : "";
+					const origin = url.replace(/^(https?:\/\/[^/]+).*$/, "$1");
+					if (at !== "" && !at.startsWith(origin + "/") && typeof known.Navigate === "function") {
+						known.Navigate(url);
+					}
+				} catch (e) {
+					// Keep the tab as it is.
+				}
 				return [known, null];
 			}
 			pages.delete(bot.id);

@@ -16,6 +16,7 @@ import { createBridge, cliRunner } from './lib/bridge.mjs';
 import { startOpenCode, listModels, defaultCli } from './lib/ocserve.mjs';
 import { createLlm } from './lib/llm.mjs';
 import { createThink, createAnswers } from './lib/think.mjs';
+import { cardInstructions } from './lib/cardprompt.mjs';
 import { loadRuneBots, runeBotRuntime } from './lib/runebots.mjs';
 import { buildPersona, cleanInstructions, loadBotMemory } from './lib/persona.mjs';
 import { openaiClient, openaiVoices, buildSession, buildLiveSession, OPENAI_VOICES } from './lib/openai.mjs';
@@ -264,6 +265,7 @@ export const server = http.createServer(async (req, res) => {
           endedAt: Date.now(),
           transcript,
           transcriptFile: '',
+          cardFile: '',
         };
         // Save verbatim transcript under ~/.config/opencode/bots/<botId>/calls/ (same home as MEMORY.md)
         // so the chat prompt stays a single clean line instead of dumping a raw transcript wall.
@@ -281,6 +283,10 @@ export const server = http.createServer(async (req, res) => {
             ].join('\n');
             writeFileSync(file, md, 'utf8');
             entry.transcriptFile = file;
+            // The card instructions go in a file too: the chat shows the prompt's text as is, so it stays one line.
+            const card = path.join(callsDir, `${stamp}.card.md`);
+            writeFileSync(card, cardInstructions(entry), 'utf8');
+            entry.cardFile = card;
           } catch { /* best effort */ }
         }
         callLogs.push(entry);

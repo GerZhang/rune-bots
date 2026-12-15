@@ -117,3 +117,12 @@ test('cleanInstructions strips control characters, trims and caps', () => {
   assert.equal(cleanInstructions(42), '');
   assert.equal(cleanInstructions('a'.repeat(5000)).length, 2000);
 });
+
+// Everything the voice model writes is spoken: the last rule forbids narrating its reasoning (Gemma did, 2026-12-11).
+{
+  const { buildPersona: bp } = await import('../lib/persona.mjs');
+  const es = bp({ name: 'Nyx' }, 'es', '', '').system_prompt;
+  assert.match(es.split('\n\n').at(-1), /se lee en voz alta/);
+  const en = bp({ name: 'Nyx' }, 'en', '', '').system_prompt;
+  assert.match(en.split('\n\n').at(-1), /read aloud/);
+}

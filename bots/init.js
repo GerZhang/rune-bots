@@ -20,7 +20,7 @@ const PromptSync = require("./prompt-sync");
 const Handoff = require("./handoff");
 
 // The phone feature in call/ is internal and optional: a missing folder, a broken module or an older host leaves the
-// plugin exactly as it was (the .luau tree has no call feature on purpose).
+// plugin exactly as it was.
 let Call = null;
 try {
 	Call = require("./call/plugin");
@@ -2114,6 +2114,9 @@ module.exports = plugin.defineWindow((ctx) => {
 		importTemplate,
 		call: null,
 	};
+	if (value === "windows" && process && typeof process.Spawn === "function") {
+		viewDeps.dock = require("./edgedock")(ctx, process, deps, getBots, selectedBot, fail, changed, getPrefs, setPref, tickLive, statusOf);
+	}
 	const view = View.new(viewDeps);
 
 	Team.init({
@@ -2339,6 +2342,7 @@ module.exports = plugin.defineWindow((ctx) => {
 		description: t("settings.description"),
 		icon: "brain",
 		entries: [
+			...(viewDeps.dock ? [{ id: "edgeDock", title: t("dock.title") }] : []),
 			{ id: "bots", title: t("settings.bots") },
 			{ id: "gallery", title: t("settings.avatars") },
 		],
@@ -2452,17 +2456,44 @@ module.exports = plugin.defineWindow((ctx) => {
 			"```",
 			"Despues, el resumen en prosa (2-3 puntos) y la transcripcion literal en cita.",
 		].join("\n");
+		// With the BetterUI plugin running (it provides the "betterui" contract), the summary is a BetterUI card
+		// instead: a hidden <!--betterui --> comment the chat doesn't show, drawn as a native card under the reply,
+		// with suggestion chips to carry on. Rune UI keeps its ```ui fences either way, so both live side by side.
+		const betterNote = [
+			"",
+			"",
+			"Antes de la transcripcion, incluye exactamente un comentario oculto <!--betterui ... --> con el resumen visual de la llamada (BetterUI). Escribelo directamente con esta plantilla: NO cargues skills, NO uses herramientas ni leas archivos para buscar la sintaxis; ya la tienes aqui. Rellena solo los textos <entre comillas angulares>; un Event por punto acordado o hecho (tono \"success\") o pendiente (tono \"warning\"); 2 o 3 sugerencias cortas para seguir la conversacion; nunca uses comillas dobles dentro de un texto; cada linea es `nombre = ...`; nada de Markdown dentro del comentario.",
+			"<!--betterui",
+			`root = Card("Llamada de voz", "${dur} · ${entry.provider || "voice"}", "chat", [points, facts, next])`,
+			"points = Timeline([Event(\"<punto acordado o hecho>\", \"\", \"<detalle breve>\", \"success\"), Event(\"<pendiente, si hay>\", \"\", \"\", \"warning\")])",
+			`facts = KeyValue([["Duracion", "${dur}"], ["Proveedor", "${entry.provider || "voice"}"], ["Tema", "<tema en 2-4 palabras>"]])`,
+			"next = Suggestions([\"<siguiente pregunta util>\", \"<otra>\"])",
+			"-->",
+			"Despues, la transcripcion literal en cita. No repitas el resumen en prosa: la tarjeta ya lo muestra.",
+		].join("\n");
+		let better = false;
+		try {
+			const contracts = ctx.GetService("Contracts");
+			better = contracts != null && contracts.Use("betterui").State() === "active";
+		} catch (e) {
+			better = false;
+		}
+		const note = better ? betterNote : uiNote;
 		const lines = Array.isArray(entry.transcript) ? entry.transcript : [];
 		const file = typeof entry.transcriptFile === "string" && entry.transcriptFile !== "" ? entry.transcriptFile : "";
+		const card = typeof entry.cardFile === "string" && entry.cardFile !== "" ? entry.cardFile : "";
 		let prompt;
-		if (file !== "") {
+		if (file !== "" && card !== "") {
+			// One line: the chat shows this text as is, so the instructions and template live in the card file.
+			prompt = `📞 Llamada de voz (${dur} · ${entry.provider || "voice"}). Lee "${file}" y "${card}", y responde siguiendo la sección «${better ? "BetterUI" : "Rune UI"}».`;
+		} else if (file !== "") {
 			// Compact 1-line prompt: the verbatim transcript lives in the bot's own calls/ folder (next to MEMORY.md).
-			prompt = `📞 Llamada de voz (${dur} · ${entry.provider || "voice"}). Lee "${file}" y responde con un resumen breve (2-3 puntos) seguido de la transcripción literal en un bloque de cita Markdown.` + uiNote;
+			prompt = `📞 Llamada de voz (${dur} · ${entry.provider || "voice"}). Lee "${file}" y responde con ${better ? "la tarjeta" : "un resumen breve (2-3 puntos)"} seguido de la transcripción literal en un bloque de cita Markdown.` + note;
 		} else if (lines.length > 0) {
 			const formatted = lines
 				.map((item) => `- **${item.who === "you" ? "You" : (bot.name || entry.botName || "Bot")}**: ${String(item.text || "").replace(/\s+/g, " ").trim()}`)
 				.join("\n");
-			prompt = `📞 Llamada de voz (${dur} · ${entry.provider || "voice"}). Resume en 2-3 puntos y muestra la transcripción:\n\n${formatted}` + uiNote;
+			prompt = `📞 Llamada de voz (${dur} · ${entry.provider || "voice"}). ${better ? "Resume la llamada en la tarjeta" : "Resume en 2-3 puntos"} y muestra la transcripción:\n\n${formatted}` + note;
 		} else {
 			prompt = `📞 Llamada de voz terminada (${dur} · ${entry.provider || "voice"}).`;
 		}

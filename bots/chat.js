@@ -142,10 +142,25 @@ async function moveSession(deps, sessionId, directory) {
   return err;
 }
 
+// `files` (optional) are attachments as the prompt endpoint takes them: { uri: "data:<mime>;base64,...", mime, name }.
 /** @returns {Promise<string|undefined>} */
-async function send(deps, sessionId, text, meta) {
+async function send(deps, sessionId, text, meta, files) {
   const body = isTable(meta) ? { text, metadata: meta } : { text };
+  if (Array.isArray(files) && files.length > 0) {
+    body.files = files;
+  }
   const [, err] = await request(deps, "POST", "/api/session/" + deps.server.EncodeUri(sessionId) + "/prompt", body);
+  return err;
+}
+
+// Changes the model the session uses from its next model call on (POST /api/session/{id}/model).
+/** @returns {Promise<string|undefined>} */
+async function switchModel(deps, sessionId, providerId, modelId, variant) {
+  const model = { providerID: providerId, id: modelId };
+  if (typeof variant === "string" && variant !== "") {
+    model.variant = variant;
+  }
+  const [, err] = await request(deps, "POST", "/api/session/" + deps.server.EncodeUri(sessionId) + "/model", { model });
   return err;
 }
 
@@ -295,6 +310,7 @@ module.exports = {
   renameSession,
   moveSession,
   send,
+  switchModel,
   compact,
   contextOf,
   stop,
