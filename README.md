@@ -108,7 +108,7 @@ Source: https://github.com/anak1n-twelf/rune-bots (latest release)
 Target: %APPDATA%\rune-opencode\plugins\bots
 
 1. Read the latest release with the GitHub API. Pick the asset named bots-*.zip and download it to a temp folder.
-2. Check that the zip contains bots/plugin.toml and bots/init.luau, and read the version from plugin.toml.
+2. Check that the zip contains bots/plugin.toml and bots/init.js, and read the version from plugin.toml.
 3. If the target exists and is a junction or reparse point, stop and tell me: that is a development checkout and I
    should update it with git pull instead. Do not replace it.
 4. If the target exists as a normal folder, copy it to %APPDATA%\rune-opencode\plugin-backups\bots-<timestamp> first.
@@ -142,16 +142,18 @@ replace a junction. Details: [Updating](bots/README.md#updating).
 
 | Path | What it is |
 | --- | --- |
-| `bots/` | The plugin: `plugin.toml`, Luau modules, locales, avatar rigs, screenshots, README (EN/ES), PRIVACY, CHANGELOG |
-| `bots/init.luau` | Window half: store, adoption, chat, routines, memory review, `bots_*` tools |
-| `bots/model.luau` | Pure model: bot record, prompts, memory files, secrets, avatars |
-| `bots/agentfile.luau` | File writer for the agent file and the memory folder (PowerShell on Windows, POSIX `sh` on Linux) |
-| `bots/panel.luau` | Native settings panel: behavior, memory, team, routines |
-| `bots/view.luau` | Sidebar section and the Settings › Bots page |
-| `bots/team.luau` · `bots/chat.luau` · `bots/routines.luau` | Bot-to-bot tools, OpenCode HTTP wrappers, schedules and where a routine runs |
+| `bots/` | The plugin: `plugin.toml`, JS modules, locales, avatar rigs, screenshots, README (EN/ES), PRIVACY, CHANGELOG |
+| `bots/init.js` | Window half: store, adoption, chat, routines, memory review, `bots_*` tools |
+| `bots/model.js` | Pure model: bot record, prompts, memory files, secrets, avatars |
+| `bots/agentfile.js` | File writer for the agent file and the memory folder (PowerShell on Windows, POSIX `sh` on Linux) |
+| `bots/panel.js` | Native settings panel: behavior, memory, team, routines |
+| `bots/view.js` | Sidebar section and the Settings › Bots page |
+| `bots/team.js` · `bots/chat.js` · `bots/routines.js` | Bot-to-bot tools, OpenCode HTTP wrappers, schedules and where a routine runs |
+| `bots/edgedock.js` | EdgeDock (Windows): small edge-docked chat window over the bot chat |
+| `bots/remote-server/` | Optional remote bots companion server and its tests |
 | `bots/docs/images/` | The real screenshots and the banner used in this README |
 | `dev/check.ps1` | Loads a plugin in an isolated Rune instance and prints what the host logs about it |
-| `dev/check.sh` | Dependency-free POSIX checks: platform tests, manifest and both source trees |
+| `dev/check.sh` | Dependency-free POSIX checks: platform tests, manifest and the plugin source |
 | `dev/update.ps1` | Downloads the latest release, backs up and replaces the installed plugin |
 | `plugin.schema.json` | Schema for `plugin.toml` (editor hint) |
 | `.github/` | Issue and PR templates |
@@ -162,7 +164,7 @@ replace a junction. Details: [Updating](bots/README.md#updating).
 - [Security](SECURITY.md) — Windows and Linux file writes and how to report a vulnerability.
 - [Contributing](CONTRIBUTING.md) — license of contributions, locales and the test plan.
 - [Code of conduct](CODE_OF_CONDUCT.md).
-- [Changelog](bots/CHANGELOG.md) — 0.1.0, the unreleased context work, three review rounds and the legal pass.
+- [Changelog](bots/CHANGELOG.md) — release history, newest first.
 
 ## Development
 
@@ -179,8 +181,8 @@ On Linux, run the dependency-free backend checks without Rune:
 sh dev/check.sh
 ```
 
-They run `dev/test-platform.js` and verify the manifest and both source trees. There are no automated UI tests: load
-the plugin and look at the app. Keep changes small, Luau `--!strict`, and add every user-facing string to both locales.
+They run `dev/test-platform.js` and verify the manifest and the plugin source. There are no automated UI tests: load
+the plugin and look at the app. Keep changes small, plain JavaScript on the Psychoscript runtime, and add every user-facing string to both locales.
 
 ## License
 
