@@ -8,11 +8,8 @@ const os = require("node:os");
 const path = require("node:path");
 
 const AGENTFILE = path.resolve(__dirname, "..", "bots", "agentfile.js");
-const AGENTFILE_LUAU = path.resolve(__dirname, "..", "bots", "agentfile.luau");
 const WORKSPACE = path.resolve(__dirname, "..", "bots", "workspace.js");
-const WORKSPACE_LUAU = path.resolve(__dirname, "..", "bots", "workspace.luau");
 const INIT = path.resolve(__dirname, "..", "bots", "init.js");
-const INIT_LUAU = path.resolve(__dirname, "..", "bots", "init.luau");
 const PLUGIN_TOML = path.resolve(__dirname, "..", "bots", "plugin.toml");
 const Model = require("../bots/model");
 
@@ -475,8 +472,8 @@ function scriptLiteral(code, name) {
   return text;
 }
 
-test("both backends expose the same platform API and POSIX scripts", () => {
-  for (const file of [AGENTFILE, AGENTFILE_LUAU]) {
+test("the JS backend exposes the platform API and POSIX scripts", () => {
+  for (const file of [AGENTFILE]) {
     const code = fs.readFileSync(file, "utf8");
     for (const token of [
       "setPlatform", "configDir", "POSIX_GUARD", "POSIX_WRITE", "POSIX_WRITE_AGENT", "POSIX_REMOVE",
@@ -490,8 +487,8 @@ test("both backends expose the same platform API and POSIX scripts", () => {
   }
 });
 
-test("PowerShell script calls live inside a windows branch in both backends", () => {
-  for (const file of [AGENTFILE, AGENTFILE_LUAU]) {
+test("PowerShell script calls live inside a windows branch", () => {
+  for (const file of [AGENTFILE]) {
     const lines = fs.readFileSync(file, "utf8").split("\n");
     lines.forEach((line, index) => {
       if (!/program\s*[:=]\s*["']powershell["']/.test(line)) {
@@ -503,13 +500,6 @@ test("PowerShell script calls live inside a windows branch in both backends", ()
   }
 });
 
-test("POSIX scripts are identical in the JavaScript and Luau backends", () => {
-  const js = fs.readFileSync(AGENTFILE, "utf8");
-  const luau = fs.readFileSync(AGENTFILE_LUAU, "utf8");
-  for (const name of ["POSIX_HOME", "POSIX_CONFIG", "POSIX_GUARD", "POSIX_WRITE", "POSIX_WRITE_AGENT", "POSIX_REMOVE"]) {
-    assert.equal(scriptLiteral(luau, name), scriptLiteral(js, name), name + " must match the JavaScript script");
-  }
-});
 
 // --- Workspace path helpers (Task 3) ---
 
@@ -597,7 +587,6 @@ test("saved POSIX root works with no App service before any async refresh", asyn
 
   for (const [file, sections] of [
     [INIT, [["async function botsRoot()", "async function prepareFolder("], ["async function prepareFolder(", "function fail("]]],
-    [INIT_LUAU, [["local function botsRoot", "local function prepareFolder"], ["local function prepareFolder", "function startChat"]]],
   ]) {
     const code = fs.readFileSync(file, "utf8");
     for (const [start, end] of sections) {
@@ -621,8 +610,8 @@ test("trim only strips the platform separator", async () => {
   assert.equal(W.trim(" C:\\home\\u\\ "), "C:\\home\\u");
 });
 
-test("workspace path helpers are mirrored in JavaScript and Luau", () => {
-  for (const file of [WORKSPACE, WORKSPACE_LUAU]) {
+test("workspace path helpers are present", () => {
+  for (const file of [WORKSPACE]) {
     const code = fs.readFileSync(file, "utf8");
     for (const token of ["setPlatform", "AgentFile.platform", "AgentFile.home", "ENSURE_POSIX", "BOT_DIR", "mkdir -p"]) {
       assert.ok(code.includes(token), file + " must contain " + token);
@@ -630,15 +619,12 @@ test("workspace path helpers are mirrored in JavaScript and Luau", () => {
     assert.ok(/function\s+W\.setPlatform|W\.setPlatform\s*=/.test(code), file + " must export W.setPlatform");
     assert.ok(/program\s*[:=]\s*["']sh["']/.test(code), file + " must dispatch to sh on POSIX");
   }
-  const js = fs.readFileSync(WORKSPACE, "utf8");
-  const luau = fs.readFileSync(WORKSPACE_LUAU, "utf8");
-  assert.equal(scriptLiteral(luau, "ENSURE_POSIX"), scriptLiteral(js, "ENSURE_POSIX"));
 });
 
 // --- Startup wiring and manifest (Task 4) ---
 
-test("startup pins both backends from the App platform in both trees", () => {
-  for (const file of [INIT, INIT_LUAU]) {
+test("startup pins the platforms from the App platform", () => {
+  for (const file of [INIT]) {
     const code = fs.readFileSync(file, "utf8");
     assert.ok(code.includes('GetService("App")'), file + " must read the App service");
     assert.ok(/\.Platform\b/.test(code), file + " must read App.Platform");

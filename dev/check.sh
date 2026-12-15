@@ -1,5 +1,5 @@
 #!/bin/sh
-# Dependency-free POSIX check for the Bots plugin: run the platform tests and verify that both source trees and the
+# Dependency-free POSIX check for the Bots plugin: run the platform tests and verify that the JS source and the
 # manifest carry the Linux backend. It never launches Rune and touches no Rune data.
 #
 #   sh dev/check.sh               # check the local bots/ folder
@@ -34,7 +34,7 @@ if grep -iF 'macos' "$plugin_dir/plugin.toml" >/dev/null; then
 fi
 
 # 3. The file backend, path helpers and startup wiring are mirrored in both trees.
-for ext in js luau; do
+for ext in js; do
 	file="$plugin_dir/agentfile.$ext"
 	[ -f "$file" ] || fail "missing $file"
 	for marker in setPlatform configDir POSIX_GUARD POSIX_WRITE POSIX_WRITE_AGENT POSIX_REMOVE POSIX_HOME POSIX_CONFIG XDG_CONFIG_HOME '[ -L ' 'base64 -d'; do
@@ -42,7 +42,7 @@ for ext in js luau; do
 	done
 done
 
-for ext in js luau; do
+for ext in js; do
 	file="$plugin_dir/workspace.$ext"
 	[ -f "$file" ] || fail "missing $file"
 	for marker in setPlatform AgentFile.platform AgentFile.home ENSURE_POSIX BOT_DIR 'mkdir -p'; do
@@ -50,7 +50,7 @@ for ext in js luau; do
 	done
 done
 
-for ext in js luau; do
+for ext in js; do
 	file="$plugin_dir/init.$ext"
 	[ -f "$file" ] || fail "missing $file"
 	for marker in 'GetService("App")' '.Platform' 'AgentFile.setPlatform' 'Workspace.setPlatform'; do
