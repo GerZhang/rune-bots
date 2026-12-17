@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.1 - 2026-12-17
+
+### OpenCode Rune 1.1.1 capabilities
+
+- **Capability manifest:** `plugin.toml` now declares the host capabilities Bots uses (`process`, `network`, `server-write`, `servers`, `embeds`). OpenCode Rune 1.1.1+ refuses to load a third-party plugin whose manifest omits them, leaving Bots in **Failed** before its `bots_*` tools register.
+
 ## 0.8.0 - 2026-12-15
 
 ### EdgeDock and remote bots in one Bots
