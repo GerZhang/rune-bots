@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.2 - 2026-12-18
+
+### Call button color prop
+
+- **Call pill surface (from pull request #10 by @Thiago-P05):** the bot card's call button passed the removed `bg` prop to `ui.box`; it now uses `fill: "surface-2"`, the prop the rest of the panel already uses. Hosts that reject unknown props kept the panel from rendering once opened.
+
 ## 0.8.1 - 2026-12-17
 
 ### OpenCode Rune 1.1.1 capabilities
