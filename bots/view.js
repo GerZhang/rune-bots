@@ -300,6 +300,82 @@ function sidebar(view, _props) {
   ]);
 }
 
+// Compact strip above the composer when the active session is a bot's chat (slot composer.before, contract 1.22).
+// props.draft is ignored on purpose: a draft composer has no sessionId, so the strip renders nothing there. Only a
+// session owned by a bot in the store shows the face, name, live state and the panel/call actions.
+function composerBefore(view, props) {
+  deps.animVersion();
+  deps.changed.Version();
+  if (!Model.composerBotVisible(deps.getPrefs())) {
+    return undefined;
+  }
+  const sessionId = props != null && typeof props.sessionId === "string" ? props.sessionId : "";
+  if (sessionId === "") {
+    return undefined;
+  }
+  const bot = Model.botForSession(deps.getBots(), sessionId);
+  if (bot == null) {
+    return undefined;
+  }
+  const state = deps.statusOf(bot);
+  const [avatarId, color] = avatarAndColor(bot);
+  const buttons = [
+    ui.button({
+      key: "panel",
+      text: deps.t("composer.bot.panel"),
+      icon: "brain",
+      variant: "ghost",
+      size: "small",
+      onPress: () => {
+        if (typeof deps.openBotPanel === "function") {
+          deps.openBotPanel(bot);
+        }
+      },
+    }),
+  ];
+  if (typeof deps.askCall === "function") {
+    buttons.push(ui.button({
+      key: "call",
+      text: deps.t("composer.bot.call"),
+      icon: "call-phone",
+      variant: "ghost",
+      size: "small",
+      onPress: () => {
+        deps.askCall(bot);
+      },
+    }));
+  }
+  return ui.row({
+    key: "bot-strip-" + bot.id,
+    w: "full",
+    gap: 8,
+    px: 10,
+    py: 4,
+    align: "center",
+    fill: "surface-1",
+    border: "border-weak",
+    radius: 8,
+  }, [
+    ui.row({ key: "who", grow: 1, minW: 0, gap: 6, align: "center" }, [
+      Sprite.node({
+        key: "face",
+        avatar: avatarId,
+        material: bot.material ?? "solid",
+        color,
+        state,
+        age: 0,
+        size: 24,
+        t: 0,
+        still: true,
+        label: bot.name,
+      }),
+      ui.text(bot.name, { key: "name", size: 12, weight: "semibold", color: "text-strong", noWrap: true, truncate: true }),
+      ui.text(deps.t("status." + state), { key: "state", size: 11, color: "text-weaker", noWrap: true }),
+    ]),
+    ...buttons,
+  ]);
+}
+
 /** The bots section's rows for one layout. Shared by the sidebar and by the preview in Settings (`preview` set). */
 function layoutBody(view, list, layout, size, gap, order, fallbackMain) {
   const isMaster = (bot) => (!preview && deps.isMain(bot)) || (fallbackMain !== null && bot.id === fallbackMain);
@@ -1685,6 +1761,16 @@ function settings(view, _props) {
         },
       })),
     ]),
+    ui.settingsList({ title: deps.t("settings.composer") }, [
+      ui.settingsRow({ id: "composerBot", title: deps.t("settings.composerBot"), description: deps.t("settings.composerBot.description") }, ui.switch({
+        key: "composerBot",
+        checked: Model.composerBotVisible(prefs),
+        label: deps.t("settings.composerBot"),
+        onChange: (event) => {
+          deps.setPref("composerBot", event.checked === true);
+        },
+      })),
+    ]),
     ui.settingsList({ title: deps.t("settings.avatars") }, [
       ui.settingsRow({ id: "gallery", title: deps.t("settings.avatars"), description: deps.t("settings.avatars.description") }, gallery()),
     ]),
@@ -1698,6 +1784,7 @@ V.new = function (nextDeps) {
   draft.material = deps.getPrefs().defaultMaterial ?? "solid";
   return {
     sidebar,
+    composerBefore,
     newDialog,
     fleet,
     panel: (view, props) => {

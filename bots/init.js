@@ -53,12 +53,14 @@ module.exports = plugin.defineWindow((ctx) => {
 	// Pin the file and path backends from the host's OS before any bot write. "App" is absent on older hosts, so guard
 	// the read: each backend then keeps its own PowerShell-first probe as the fallback. setPlatform ignores values it
 	// does not know ("macos", "web"), so those also fall back to the probe.
+	let appService = null;
 	let value;
 	try {
-		const app = ctx.GetService("App");
-		value = app != null ? app.Platform : undefined;
+		appService = ctx.GetService("App");
+		value = appService != null ? appService.Platform : undefined;
 	} catch (e) {
 		// No App service: the existing probe decides the backend. setPlatform below ignores undefined.
+		appService = null;
 	}
 	AgentFile.setPlatform(value);
 	Workspace.setPlatform(value);
@@ -391,6 +393,9 @@ module.exports = plugin.defineWindow((ctx) => {
 	async function openChat(bot) {
 		await connectBotServer(bot);
 		rememberBot(bot.id);
+		if (bot.sessionId != null) {
+			markBotOwner(bot, bot.sessionId);
+		}
 		if (bot.sessionId == null) {
 			if (starting[bot.id] === true) {
 				return;
@@ -581,6 +586,45 @@ module.exports = plugin.defineWindow((ctx) => {
 		toast.Show({ title: t("toast.error"), description: message, variant: "error" });
 	}
 
+	// Sessions.SetOwner (contract 1.22) marks a bot's own chat with its short name so it stands out in session lists.
+	// Older hosts without SetOwner keep working without a badge; bot chats never set hideFromList.
+	function setSessionOwner(sessionId, spec) {
+		if (typeof sessionId !== "string" || sessionId === "") {
+			return;
+		}
+		try {
+			if (sessions == null || typeof sessions.SetOwner !== "function") {
+				return;
+			}
+			sessions.SetOwner(sessionId, spec);
+		} catch (e) {
+			// Host rejected the ownership annotation: the chat still works, only the badge is absent.
+		}
+	}
+
+	function markBotOwner(bot, sessionId) {
+		if (bot == null) {
+			return;
+		}
+		const id = typeof sessionId === "string" && sessionId !== "" ? sessionId : bot.sessionId;
+		if (typeof id !== "string" || id === "") {
+			return;
+		}
+		setSessionOwner(id, { badge: Model.badgeName(bot.name) });
+	}
+
+	function clearBotOwner(sessionId) {
+		if (typeof sessionId !== "string" || sessionId === "") {
+			return;
+		}
+		for (const bot of Object.values(getBots())) {
+			if (bot != null && bot.sessionId === sessionId) {
+				return;
+			}
+		}
+		setSessionOwner(sessionId, null);
+	}
+
 	async function startChat(bot) {
 		await connectBotServer(bot);
 		const [directory, folderErr] = await prepareFolder(bot.agentId, bot.name, bot.directory);
@@ -594,6 +638,7 @@ module.exports = plugin.defineWindow((ctx) => {
 			return;
 		}
 		await Chat.renameSession(deps, sessionId, bot.name);
+		markBotOwner(bot, sessionId);
 		const all = getBots();
 		const nextBots = { ...all };
 		const updated = { ...bot };
@@ -994,6 +1039,7 @@ module.exports = plugin.defineWindow((ctx) => {
 			await Chat.renameSession(deps, sessionId, spec.name);
 			bot.sessionId = sessionId;
 		}
+		markBotOwner(bot, bot.sessionId);
 		const nextBots = { ...getBots() };
 		nextBots[id] = bot;
 		setBots(nextBots);
@@ -1413,6 +1459,7 @@ module.exports = plugin.defineWindow((ctx) => {
 			return;
 		}
 		await Chat.renameSession(deps, sessionId, bot.name);
+		markBotOwner(bot, sessionId);
 		let routineMeta = bot.routineMeta;
 		try {
 			routineMeta = await migrateAutomations(bot, oldSessionId, sessionId, directory);
@@ -1420,6 +1467,9 @@ module.exports = plugin.defineWindow((ctx) => {
 			fail(errorText(e));
 		}
 		updateBot(bot.id, { sessionId, directory, routineMeta });
+		if (typeof oldSessionId === "string" && oldSessionId !== "" && oldSessionId !== sessionId) {
+			clearBotOwner(oldSessionId);
+		}
 		const fresh = getBots()[bot.id];
 		if (fresh != null) {
 			openChat(fresh);
@@ -1596,6 +1646,8 @@ module.exports = plugin.defineWindow((ctx) => {
 		delete pendingRename[bot.id];
 		delete pendingReasons[bot.id];
 		setBots(nextBots);
+		// Clear the deleted bot's session ownership after the record is gone (other bots sharing it keep theirs).
+		clearBotOwner(sessionId);
 		setPref("selected", undefined);
 		if (getPrefs().mainBot === bot.id) {
 			setPref("mainBot", undefined);
@@ -2112,6 +2164,19 @@ module.exports = plugin.defineWindow((ctx) => {
 		removeBotSkill,
 		exportTemplate,
 		importTemplate,
+		// Composer strip action: opens this bot's settings panel beside its chat, the same call the menu and sidebar make.
+		openBotPanel: (bot) => {
+			const sessionId = bot != null && typeof bot.sessionId === "string" ? bot.sessionId : null;
+			try {
+				if (sessionId != null) {
+					layout.OpenPanel(PANEL, { sessionId });
+				} else {
+					layout.OpenPanel(PANEL);
+				}
+			} catch (e) {
+				// The bot's chat stays usable even if the host refuses to open the panel.
+			}
+		},
 		call: null,
 	};
 	if (value === "windows" && process && typeof process.Spawn === "function") {
@@ -2308,6 +2373,38 @@ module.exports = plugin.defineWindow((ctx) => {
 		ctx.AddSlot({ id: "bots", at: "window.bottom", render: view.sidebar });
 	}
 
+	// Compact bot strip above the composer when the active session is a bot's chat (slot composer.before, contract
+	// 1.22). Guarded: a host that rejects the slot still loads the rest of the plugin.
+	if (typeof ctx.AddSlot === "function") {
+		try {
+			ctx.AddSlot({ id: "composerBot", at: "composer.before", order: 10, render: view.composerBefore });
+		} catch (e) {
+			// Slot rejected: the composer keeps its normal layout.
+		}
+	}
+
+	// @bot: mentions (contract 1.22), synchronous from the in-memory bot records and capped by Model.mentionItems.
+	if (typeof ctx.AddMentionProvider === "function") {
+		try {
+			ctx.AddMentionProvider({
+				id: "bot",
+				label: t("mention.bots"),
+				icon: "brain",
+				prefix: Model.MENTION_PREFIX,
+				query: (text, _context) => {
+					try {
+						return Model.mentionItems(Object.values(getBots()), text);
+					} catch (e) {
+						// A broken record must never break the composer's mention lookup.
+						return [];
+					}
+				},
+			});
+		} catch (e) {
+			// Host rejected the provider: mentions keep their usual behavior.
+		}
+	}
+
 	ctx.AddPanel({
 		id: PANEL,
 		title: t("panel.title"),
@@ -2396,7 +2493,65 @@ module.exports = plugin.defineWindow((ctx) => {
 		},
 	});
 
+	// The composer's + menu (contract 1.22). run() receives no session id, so this entry only opens the fleet dialog.
+	if (typeof ctx.AddMenuItem === "function") {
+		try {
+			ctx.AddMenuItem({
+				menu: "composer.add",
+				id: "talk",
+				order: 20,
+				title: t("composer.add.talk"),
+				icon: "brain",
+				run: () => {
+					try {
+						ctx.GetService("Dialog").Open("fleet");
+					} catch (e) {
+						// Dialog unavailable: nothing opened.
+					}
+				},
+			});
+		} catch (e) {
+			// Host rejected the menu item: the rest of the plugin still loads.
+		}
+	}
+
+	// App.Route() (contract 1.22) reports the session the window shows. RouteChanged keeps a cached copy for a host
+	// whose Route() cannot be read at a given moment; older hosts fall back to Sessions.Routed() as before.
+	let routeSessionCache = null;
+	let routeSeen = false;
+	if (appService != null && appService.RouteChanged != null && typeof appService.RouteChanged.Connect === "function") {
+		try {
+			appService.RouteChanged.Connect((route) => {
+				routeSessionCache = Model.routeSessionId(route);
+				routeSeen = true;
+				changed.Fire();
+			});
+		} catch (e) {
+			// No RouteChanged: Route() is read on demand and Sessions.Routed() stays the fallback.
+		}
+	}
+
+	function currentRouteSession() {
+		if (appService != null && typeof appService.Route === "function") {
+			try {
+				const id = Model.routeSessionId(appService.Route());
+				routeSessionCache = id;
+				routeSeen = true;
+				return id;
+			} catch (e) {
+				if (routeSeen) {
+					return routeSessionCache;
+				}
+			}
+		}
+		return routeSeen ? routeSessionCache : null;
+	}
+
 	function routedSessionId() {
+		const fromRoute = currentRouteSession();
+		if (routeSeen) {
+			return fromRoute;
+		}
 		try {
 			const routed = sessions.Routed();
 			return routed != null ? routed.id : null;
@@ -2643,5 +2798,26 @@ module.exports = plugin.defineWindow((ctx) => {
 				}
 			},
 		});
+		// composer.add has no session argument: resolve the active session from App.Route() (callBot keeps the
+		// routed-session and selected-bot fallbacks), then use the same call flow as the session panel menu item.
+		if (typeof ctx.AddMenuItem === "function") {
+			try {
+				ctx.AddMenuItem({
+					menu: "composer.add",
+					id: "call",
+					order: 21,
+					title: t("composer.add.call"),
+					icon: "call-phone",
+					run: () => {
+						const bot = callBot(currentRouteSession());
+						if (bot != null) {
+							call.openCall(bot);
+						}
+					},
+				});
+			} catch (e) {
+				// Host rejected the menu item: the session panel call entry and command still work.
+			}
+		}
 	}
 });

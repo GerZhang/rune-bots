@@ -136,6 +136,90 @@ M.toList = function toList(value) {
   return Object.values(value);
 };
 
+// The short badge name Sessions.SetOwner shows beside a bot's session row: spacing normalized, cut at 12 characters.
+M.BADGE_MAX = 12;
+M.badgeName = function badgeName(name) {
+  const text = typeof name === "string" ? name.replace(/\s+/g, " ").trim() : "";
+  if (text === "") {
+    return "bot";
+  }
+  if (text.length <= M.BADGE_MAX) {
+    return text;
+  }
+  return text.slice(0, M.BADGE_MAX - 1).trimEnd() + "…";
+};
+
+// App.Route() (contract 1.22): only the "session" route names a current session.
+M.routeSessionId = function routeSessionId(route) {
+  if (!isTable(route)) {
+    return null;
+  }
+  if (typeof route.kind === "string" && route.kind !== "session") {
+    return null;
+  }
+  return typeof route.sessionId === "string" && route.sessionId !== "" ? route.sessionId : null;
+};
+
+// The bot whose persistent chat is the given session id, or null.
+M.botForSession = function botForSession(bots, sessionId) {
+  if (typeof sessionId !== "string" || sessionId === "" || bots == null) {
+    return null;
+  }
+  const list = Array.isArray(bots) ? bots : Object.values(bots);
+  for (const bot of list) {
+    if (isTable(bot) && bot.sessionId === sessionId) {
+      return bot;
+    }
+  }
+  return null;
+};
+
+// The compact bot strip above the composer is visible unless the user turned its setting off. A saved prefs object
+// from before the setting existed has no key and keeps it visible.
+M.composerBotVisible = function composerBotVisible(prefs) {
+  return !isTable(prefs) || prefs.composerBot !== false;
+};
+
+// MentionProviderSpec.query for the "bot:" provider (contract 1.22): synchronous, from the in-memory bot records,
+// filtered by the typed text and capped at 32 items. Each item inserts the bot's @name into the composer.
+M.MENTION_LIMIT = 32;
+M.MENTION_PREFIX = "bot:";
+M.mentionItems = function mentionItems(bots, text, limit) {
+  const cap = typeof limit === "number" && limit >= 0 ? Math.min(M.MENTION_LIMIT, Math.floor(limit)) : M.MENTION_LIMIT;
+  if (cap === 0 || bots == null) {
+    return [];
+  }
+  let needle = typeof text === "string" ? text.trim().toLowerCase() : "";
+  if (needle.startsWith(M.MENTION_PREFIX)) {
+    needle = needle.slice(M.MENTION_PREFIX.length).trim();
+  }
+  const list = Array.isArray(bots) ? bots : Object.values(bots);
+  const items = [];
+  for (const bot of list) {
+    if (!isTable(bot)) {
+      continue;
+    }
+    const id = typeof bot.id === "string" ? bot.id : "";
+    const label = typeof bot.name === "string" && bot.name !== "" ? bot.name : id;
+    if (id === "" || label === "") {
+      continue;
+    }
+    const description = typeof bot.description === "string" ? M.oneLine(bot.description) : "";
+    if (needle !== "" && !(label + " " + id + " " + description).toLowerCase().includes(needle)) {
+      continue;
+    }
+    const item = { id, label, text: "@" + label };
+    if (description !== "") {
+      item.description = description;
+    }
+    items.push(item);
+    if (items.length >= cap) {
+      break;
+    }
+  }
+  return items;
+};
+
 // A bot record whose list fields are plain arrays, for the code that iterates them (compaction, MEMORY.md, the agent
 // prompt, the handoff). Everything else is copied as it is.
 M.withLists = function withLists(bot) {

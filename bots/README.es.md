@@ -5,7 +5,7 @@
 **Compañeros persistentes para OpenCode Rune: cara, un chat continuo, memoria invisible, rutinas y avatares animados.**
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![OpenCode Rune](https://img.shields.io/badge/OpenCode%20Rune-1.13%2B-6f42c1)](https://github.com/anomalyco/opencode-rune)
+[![OpenCode Rune](https://img.shields.io/badge/OpenCode%20Rune-1.22%2B-6f42c1)](https://github.com/anomalyco/opencode-rune)
 [![Platform](https://img.shields.io/badge/platform-Windows%2FLinux-2ea44f)](#compatibilidad)
 
 [English](README.md) · [Instalación](#instalación) · [Memoria](#cómo-funciona-la-memoria) · [Privacidad](#privacidad)
@@ -29,6 +29,11 @@ memoria y rutinas programadas.
   bots**, una lista con búsqueda para llegar a cualquiera sin mover la lista de sesiones.
 - **Un bot principal** que puede leer y cambiar a los demás con las tools `bots_*`; los bots pueden hablar entre ellos
   con `bots_ask`.
+- **En el composer:** si el chat activo es de un bot, encima del campo aparece una franja compacta con su avatar, nombre
+  y estado, botones **Panel** y **Llamar**, y su sesión lleva una insignia con el nombre corto. Desactívala en
+  **Settings › Bots › Composer** con **Mostrar la barra del bot encima del composer**. El menú **+** añade
+  **Hablar con un bot…** (el selector de flota) y **Llamar a un bot**, y `@bot:` en cualquier composer lista tus bots
+  para mencionarlos.
 
 ![El sidebar](docs/images/sidebar.png)
 
@@ -36,7 +41,7 @@ memoria y rutinas programadas.
 
 1. Copia `bots/` a tu carpeta de plugins de Rune, **o** arranca Rune con `--plugin-dir` apuntando a la carpeta que lo
    contiene. Nunca las dos cosas.
-2. Reinicia Rune. Requisitos: **Windows o Linux**, **OpenCode Rune 1.13+**, layout **Side tabs** y
+2. Reinicia Rune. Requisitos: **Windows o Linux**, **OpenCode Rune 1.22+**, layout **Side tabs** y
    `"automations": true` para las rutinas. Arch es la distribución Linux de referencia probada; no se bloquean otras
    distribuciones.
 3. Abre **Settings › Bots**, crea un bot o adopta un agente existente, y elige un bot principal.
@@ -148,7 +153,8 @@ solo necesita la clave del proveedor: ni URL pública ni puerto expuesto.
   opencode-rune #1913. La carpeta trae `init.js` y sus módulos `.js`. El árbol `.luau` se retiró el
   2026-12-08 (decisión: solo cuentan las builds nuevas). `plugin.toml` no lleva clave `entry`; el host carga
   `init.js`.
-- Contrato `1.15`. Las APIs nuevas se usan tras `ctx.contract` con fallback a 1.13.
+- Contrato `1.22`. Las APIs nuevas siguen tras guardas `typeof`/`ctx.contract`, con los fallbacks para hosts antiguos
+  que ya existían (slot del sidebar, sesión enrutada, panel).
 - **El árbol JavaScript es el único.** Locales, iconos y stores son comunes.
 - **Windows y Linux.** El agente y la memoria se escriben como el usuario que lanzó Rune, con PowerShell en Windows y
   `sh` POSIX en Linux. La plataforma que informa el servicio App se fija al arrancar, con una sonda de PowerShell como

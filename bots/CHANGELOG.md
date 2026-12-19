@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.9.1 - 2026-12-18
+
+### Bot strip visibility setting
+
+- **Show or hide the bot strip:** a new **Show the bot bar above the composer** switch in **Settings › Bots › Composer**
+  turns the `composer.before` strip on or off without reloading. It is on by default, so prefs saved before this
+  version keep showing the strip.
+
+## 0.9.0 - 2026-12-18
+
+### OpenCode Rune 1.22 composer and session integration
+
+- **Contract 1.22:** `plugin.toml` now targets contract `1.22` (no new capabilities are needed: the slot, menu item,
+  mention provider, session ownership and route APIs are unprivileged). New contributions are guarded so an older or
+  stricter host still loads the rest of the plugin.
+- **Bot strip above the composer:** slot `composer.before` shows the bot's avatar, name and live state plus **Panel**
+  and **Call** buttons (reusing the existing panel and call actions) whenever the active session belongs to a bot. It
+  ignores draft composers.
+- **Composer + menu:** `composer.add` now offers **Talk to a bot…** (opens the existing fleet dialog) and **Call a
+  bot** (same call flow as the session panel, resolving the active session with `App.Route()`).
+- **`@bot:` mentions:** a mention provider lists the fleet synchronously from the in-memory store, filters by name,
+  id or description and caps at 32 items; selecting one inserts the bot's `@name`.
+- **Owned bot sessions:** bot chats get a short-name badge through `Sessions.SetOwner` when created or opened, and
+  lose it when the bot is removed. Bot chats never use `hideFromList`.
+- **Route-aware current session:** `routedSessionId()` reads `App.Route()`/`RouteChanged` with the
+  `Sessions.Routed()` fallback kept for older hosts.
+
 ## 0.8.2 - 2026-12-18
 
 ### Call button color prop

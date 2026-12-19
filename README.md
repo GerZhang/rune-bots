@@ -6,7 +6,7 @@
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Release](https://img.shields.io/github/v/release/anak1n-twelf/rune-bots?label=release)](https://github.com/anak1n-twelf/rune-bots/releases/latest)
-[![OpenCode Rune](https://img.shields.io/badge/OpenCode%20Rune-1.13%2B-6f42c1)](https://github.com/anomalyco/opencode-rune)
+[![OpenCode Rune](https://img.shields.io/badge/OpenCode%20Rune-1.22%2B-6f42c1)](https://github.com/anomalyco/opencode-rune)
 [![Platform](https://img.shields.io/badge/platform-Windows%2FLinux-2ea44f)](bots/README.md#compatibility)
 
 [Feature tour](#feature-tour) · [Install](#install) · [Install with an agent](#install-with-an-agent) · [Updating](#updating) · [Repository](#repository-layout) · [Docs](#project-docs) · [Español](bots/README.es.md)
@@ -88,7 +88,7 @@ folder) and the sidebar appearance: size, pointer-following eyes and the default
    contains it. Never both.
    - Plugins folder: `%APPDATA%\rune-opencode\plugins\bots`.
    - Or the folder you passed to `--plugin-dir`.
-2. Restart Rune. Requirements: **Windows or Linux**, **OpenCode Rune 1.13+**, **Side tabs** layout, and
+2. Restart Rune. Requirements: **Windows or Linux**, **OpenCode Rune 1.22+**, **Side tabs** layout, and
    `"automations": true` for routines. Arch is the tested reference Linux distribution; other distros are not blocked.
 
 3. Open **Settings › Bots**, add a bot or adopt an existing agent, and pick a main bot.

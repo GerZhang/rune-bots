@@ -5,7 +5,7 @@
 **Persistent teammates for OpenCode Rune: a face, one continuous chat, memory that stays out of the way, and routines that run while you are not looking.**
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![OpenCode Rune](https://img.shields.io/badge/OpenCode%20Rune-1.13%2B-6f42c1)](https://github.com/anomalyco/opencode-rune)
+[![OpenCode Rune](https://img.shields.io/badge/OpenCode%20Rune-1.22%2B-6f42c1)](https://github.com/anomalyco/opencode-rune)
 [![Platform](https://img.shields.io/badge/platform-Windows%2FLinux-2ea44f)](#compatibility)
 
 [Feature tour](#feature-tour) · [Install](#installation) · [Using the bots](#using-the-bots) · [How memory works](#how-memory-works) · [Privacy](#privacy) · [Development](#development) · [Español](README.es.md)
@@ -35,6 +35,13 @@ avatar is one bot: click it to open its chat. They read in a single line of fixe
 moves, in order of use — the main bot first, then the ones you opened last. When the line is longer than the sidebar a
 chip at its end opens **All bots**, a searchable list of every bot, also in the command palette as *Switch bot*, so a
 fleet of thirty is still one press away. The same avatars are used everywhere, so a bot is recognisable at a glance.
+
+### In the composer
+
+When the active chat belongs to a bot, a compact strip above the composer shows its avatar, name and live state with
+**Panel** and **Call** buttons, and its session row carries a short name badge. Turn the strip off in **Settings ›
+Bots › Composer** with **Show the bot bar above the composer**. The composer's **+** menu adds **Talk to a bot…** (the
+fleet picker) and **Call a bot**, and typing `@bot:` in any composer lists your bots to mention them by name.
 
 ### Settings that match the app
 
@@ -116,7 +123,7 @@ memory). Start a call from the green phone pill, the command palette, or by aski
 
 - **Windows or Linux.** The plugin writes its files through PowerShell on Windows and POSIX `sh` on Linux. Arch is the
   tested reference Linux distribution; other distros are not blocked.
-- **OpenCode Rune 1.13 or newer.**
+- **OpenCode Rune 1.22 or newer.**
 - **Settings › Preferences › Interface layout › Side tabs.** Without Side tabs the Bots section is not drawn.
 - For routines: OpenCode's experimental **Automations** enabled (`"automations": true`). Without it, creating or
   editing routines fails.
@@ -199,7 +206,10 @@ with the latest release.
   the same by itself before the window fills.
 - **New conversation** writes a handoff first, so the fresh chat opens with the task, the changes and the next step
   instead of an empty page.
-- **Settings › Bots** holds the gallery, the main bot switch, the bots folder and the appearance options.
+- **Settings › Bots** holds the gallery, the main bot switch, the bots folder, the appearance options and the
+  **Composer** switch for the bot bar above the composer.
+- **In a bot's composer** the strip above it opens the bot's **Panel** or starts a **Call**; the **+** menu can switch to
+  another bot or call one, and `@bot:` mentions any bot by name from any composer.
 
 ## How memory works
 
@@ -227,7 +237,8 @@ with the latest release.
 - **JavaScript only.** Rune replaced its Luau plugin runtime with JavaScript (Psychoscript, CommonJS) in
   opencode-rune #1913. The folder ships `init.js` and its `.js` modules. The `.luau` tree was removed on
   2026-12-08 (decision: only current builds count). `plugin.toml` has no `entry` key; the host loads `init.js`.
-- Contract `1.15`. Newer host APIs are used behind `ctx.contract` with a 1.13 fallback.
+- Contract `1.22`. Newer host APIs stay behind `typeof`/`ctx.contract` guards, with older-host fallbacks kept where
+  they existed (sidebar slot, session routing, panel).
 - **The JavaScript tree is the only tree.** Locales, icons and stores are shared.
 - **Windows and Linux.** Agent and memory files are written as the user who launched Rune, through PowerShell on
   Windows and POSIX `sh` on Linux. The App service's platform is pinned at startup, with a PowerShell-first probe as
@@ -248,8 +259,8 @@ send that prompt on a schedule. The secret-line check is a best-effort pattern. 
 
 | Path | What it is |
 | --- | --- |
-| `plugin.toml` | Manifest: id `bots`, contract `1.15`, Windows and Linux, stores `bots` and `prefs`; no `entry` key |
-| `init.js` | Window half: store, adoption, chat, routines, memory review, `bots_*` tools |
+| `plugin.toml` | Manifest: id `bots`, contract `1.22`, Windows and Linux, stores `bots` and `prefs`; no `entry` key |
+| `init.js` | Window half: store, adoption, chat, composer slot/menu/mentions, session ownership, routines, memory review, `bots_*` tools |
 | `model.js` | Pure model: bot record, prompts, memory files, open work, handoff, secrets, avatars |
 | `agentfile.js` | File writer for the agent file and the memory folder (PowerShell on Windows, POSIX `sh` on Linux) |
 | `panel.js` | Settings panel: behavior, memory, team, routines, open work |
