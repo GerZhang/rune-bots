@@ -395,3 +395,16 @@ select option:disabled { color: rgba(244, 241, 238, .4); }
 .segmented.three, .segmented.four { display: flex; }
 .segmented.three button, .segmented.four button { flex: 1 1 0; min-width: 0; }
 .segmented.three button[hidden], .segmented.four button[hidden] { display: none; }
+
+/* ---------- Marco de teléfono opcional (?frame=, ver frame.mjs y devices/) ---------- */
+/* The device sets the screen's size and corners; the page's own phone frame and responsive sizes step aside. */
+body.framed { display: grid !important; place-items: center; overflow: hidden; }
+body.framed .phone { width: 100% !important; height: 100% !important; box-shadow: none !important; border-radius: inherit; }
+body.framed .device-frame > .phone { border-radius: var(--screen-radius, 0); }
+body.frame-iphone-14-pro { --screen-radius: 49px; }
+body.frame-google-pixel-6-pro { --screen-radius: 27px; }
+body.frame-galaxy-s8 { --screen-radius: 34px; }
+body.frame-iphone-8 { --screen-radius: 4px; }
+/* Camera island / punch hole over the top of the screen: keep the top bar under it. */
+body.frame-iphone-14-pro .topbar { padding-top: 50px; }
+body.frame-google-pixel-6-pro .topbar { padding-top: 34px; }

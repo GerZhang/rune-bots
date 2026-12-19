@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.10.0 - 2026-12-19
+
+### Call windows
+
+- **Calls open in a Rune window:** the green **Call** button, the composer strip's Call, the session menu, the
+  composer `+` menu and the **Bots: Call** command now open the phone page in a Rune window (`ctx.AddWindow` +
+  `Windows.Open`, page in `ui.embed` over `Embeds.CreateAsync`). Tested live: the microphone works inside it.
+- **New setting "Open calls in"** (Settings › Bots › Calls):
+  - **Window** (default): a phone-sized window with its normal title bar, always on top, opened centered over Rune's
+    window; drag it anywhere. (A plugin `Dialog` can't host the page: on dev-1503 an embed inside a dialog is marked
+    hidden and never repaints.)
+  - **Bot's panel** (the bot opens the page in its session's browser pane) or **System browser**.
+  - When the host can't make the window, the call falls back to the bot's panel and a toast says so.
+- **Phone frame** (Settings › Bots › Calls › **Phone frame**): None, iPhone 14 Pro, Pixel 6 Pro, Galaxy S8 or iPhone 8,
+  drawn around the call window. The frames are [Devices.css](https://github.com/picturepan2/devices.css) v0.2.0
+  (MIT, © 2017 Yan Zhu), a subset vendored in `call/public/devices/` with its LICENSE; its `.device *` rule is scoped
+  to `.device > *` so the call page keeps its layout. The page draws the frame for `?frame=<id>`
+  (`call/public/frame.mjs`) and zooms the device to fit; the window keeps its height and takes the device's
+  proportions. Takes effect on the next call.
+- Calling the same bot again brings the open window forward; calling another bot replaces the page. Hanging up (with
+  **Close the call tab when I hang up** on), the page's close button or the window's X close it and end the call.
+- **Fix: Call no longer opens Chrome.** The green phone in the bot panel was an invisible markdown link, and Rune
+  handed it to the system browser whenever no session was in front. It is a real button now.
+- **Fix: placement on scaled monitors.** `Windows.Displays()` and `ParentBounds()` answer physical pixels with a
+  `scale`, while `Windows.Open` takes logical points. Positions are divided by the scale (at 125 % the window had
+  landed off the screen).
+- `plugin.toml` adds the `windows` capability, so Rune asks to enable the plugin once more.
+
 ## 0.9.1 - 2026-12-18
 
 ### Bot strip visibility setting

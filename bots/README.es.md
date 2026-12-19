@@ -143,6 +143,11 @@ Las cuatro vías son **sin túnel**: el proveedor ejecuta `think_with_opencode` 
 el canal en tiempo real; la página llama al servidor local y la respuesta vuelve por el mismo canal. Así una llamada
 solo necesita la clave del proveedor: ni URL pública ni puerto expuesto.
 
+**Dónde se abren las llamadas:** Ajustes › Bots › Llamadas › **Abrir las llamadas en**: una **Ventana** del tamaño de un
+teléfono (por defecto, siempre encima, centrada sobre Rune; se puede arrastrar), el **Panel del bot** o el **Navegador
+del sistema**. **Marco de teléfono** dibuja un iPhone 14 Pro, Pixel 6 Pro, Galaxy S8 o iPhone 8 alrededor de la
+ventana, con [Devices.css](https://github.com/picturepan2/devices.css) (MIT).
+
 - **Guía de configuración para agentes de OpenCode y usuarios:** [`call/AGENT_SETUP_GUIDE.es.md`](call/AGENT_SETUP_GUIDE.es.md) ([English](call/AGENT_SETUP_GUIDE.md))
 - **Guía paso a paso para Fish Audio:** [`call/GUIA.md`](call/GUIA.md) ([English](call/GUIDE.md)) · **Notas standalone:** [`call/README.md`](call/README.md)
 - **Requisito para llamadas de voz:** Node.js 20+ (se recomienda 22+ para descubrimiento de bots con `node:sqlite`).

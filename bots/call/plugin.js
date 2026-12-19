@@ -99,6 +99,18 @@ function create(ctx, deps) {
 	const http = service("Http");
 	const browser = service("Browser");
 	const toast = service("Toast");
+	// The floating call window (contract 1.22: ctx.AddWindow + Windows, Embeds + ui.embed). Every piece is optional:
+	// without one of them windowAvailable() is false and the caller uses the panel or the system browser instead.
+	const windowsService = service("Windows");
+	const embeds = service("Embeds");
+	let ui = options.ui != null ? options.ui : null; // the test passes a fake ui
+	if (ui == null) {
+		try {
+			ui = require("@opencode/ui");
+		} catch (e) {
+			ui = null; // plain Node or an older host
+		}
+	}
 
 	let child = null;
 	let port = null;
@@ -386,9 +398,27 @@ function create(ctx, deps) {
 	// focused tab: right after the hang-up press that is the call tab. The server counts hang-ups in /api/health.
 	async function watchHangups(value, myRun) {
 		const commands = service("Commands");
-		if (commands == null || typeof commands.Run !== "function" || http == null) {
+		const canCloseTab = commands != null && typeof commands.Run === "function";
+		if (http == null || (!canCloseTab && !windowRegistered)) {
 			return;
 		}
+		// The page's surface goes away on hang-up: the floating window when the call lives there, else the call tab
+		// (the built-in Browser plugin's "close" command closes the focused tab: right after the press, the call tab).
+		const closeSurface = (why) => {
+			if (closeWindow()) {
+				trace(why + ": closed the floating window");
+				return;
+			}
+			if (!canCloseTab) {
+				return;
+			}
+			trace(why + ": closing the call tab");
+			try {
+				commands.Run("browser.close");
+			} catch (e) {
+				trace(why + ": close failed " + String(e));
+			}
+		};
 		let last = null;
 		let lastCloses = null;
 		let lastCallLogs = 0;
@@ -443,12 +473,7 @@ function create(ctx, deps) {
 			}
 			if (closes != null) {
 				if (lastCloses != null && closes > lastCloses) {
-					trace("close: closing the call tab");
-					try {
-						commands.Run("browser.close");
-					} catch (e) {
-						trace("close: failed " + String(e));
-					}
+					closeSurface("close");
 				}
 				lastCloses = closes;
 			}
@@ -457,13 +482,8 @@ function create(ctx, deps) {
 					// The option may have been changed from the page itself: read it fresh before closing.
 					await request(value, "GET", "/api/settings");
 					if (callOptions.closeOnHangup !== false) {
-						trace("hangup: closing the call tab");
 						await sleep(0.8);
-						try {
-							commands.Run("browser.close");
-						} catch (e) {
-							trace("hangup: close failed " + String(e));
-						}
+						closeSurface("hangup");
 					} else {
 						trace("hangup: closeOnHangup is off, the tab stays");
 					}
@@ -869,6 +889,244 @@ function create(ctx, deps) {
 		return await attach(bot);
 	}
 
+	// ---- Call window -------------------------------------------------------------------------------------------------
+	// One phone-sized Rune window (its normal title bar, always on top) shows the call page in an isolated embed
+	// (ui.embed over Embeds.CreateAsync; loopback http is allowed). It opens centered over Rune's own window and the
+	// user drags it anywhere from its title bar (the host doesn't tell a plugin where a window was left, so there is no
+	// remembered spot). A plugin Dialog can't host the page: on dev-1503 an embed inside
+	// a dialog is marked hidden and never repaints.
+	const WINDOW_ID = "call";
+	const WINDOW_WIDTH = 400;
+	const WINDOW_HEIGHT = 780;
+	// The page centers a 400 px phone with dark side columns when the viewport is wider than 480 px: fill it instead,
+	// so a window the user widens still shows the whole phone.
+	const EMBED_FILL_CSS = "body{display:block!important}.phone{width:100vw!important;height:100dvh!important;border-radius:0!important;box-shadow:none!important}";
+	// Optional phone frames (Devices.css, MIT, vendored in public/devices; the page draws them for ?frame=<id>).
+	// Device sizes in CSS px: the window keeps the 780-point height and takes the device's proportions, and the page
+	// zooms the device to fit. Without a frame the page fills the window (EMBED_FILL_CSS).
+	const FRAMES = {
+		"iphone-14-pro": { width: 428, height: 868 },
+		"google-pixel-6-pro": { width: 404, height: 862 },
+		"galaxy-s8": { width: 380, height: 828 },
+		"iphone-8": { width: 419, height: 871 },
+	};
+	const FRAME_MARGIN = 12;
+	function frameOf(id) {
+		return typeof id === "string" && Object.prototype.hasOwnProperty.call(FRAMES, id) ? id : null;
+	}
+	function windowSize(frame) {
+		const device = frame != null ? FRAMES[frame] : null;
+		if (device == null) {
+			return { width: WINDOW_WIDTH, height: WINDOW_HEIGHT };
+		}
+		const inner = WINDOW_HEIGHT - FRAME_MARGIN * 2;
+		return { width: Math.round((inner * device.width) / device.height) + FRAME_MARGIN * 2, height: WINDOW_HEIGHT };
+	}
+	const floating = { embedId: null, botId: null, title: "", frame: null };
+	let windowRegistered = false;
+
+	function windowAvailable() {
+		if (!windowRegistered || ui == null || windowsService == null || embeds == null) {
+			return false;
+		}
+		if (typeof windowsService.Open !== "function" || typeof embeds.CreateAsync !== "function") {
+			return false;
+		}
+		try {
+			return typeof embeds.Available !== "function" || embeds.Available() === true;
+		} catch (e) {
+			return false;
+		}
+	}
+
+	function windowOpen() {
+		if (floating.embedId == null || windowsService == null) {
+			return false;
+		}
+		try {
+			return typeof windowsService.IsOpen !== "function" || windowsService.IsOpen(WINDOW_ID) === true;
+		} catch (e) {
+			return false;
+		}
+	}
+
+	function releaseEmbed() {
+		const id = floating.embedId;
+		floating.embedId = null;
+		floating.botId = null;
+		if (id != null && embeds != null && typeof embeds.Close === "function") {
+			try {
+				embeds.Close(id);
+			} catch (e) {
+				// Already closed with its window.
+			}
+		}
+	}
+
+	// Closes the call window and frees its page. Returns true when it was open.
+	function closeWindow() {
+		if (floating.embedId == null) {
+			return false;
+		}
+		const wasOpen = windowOpen();
+		releaseEmbed(); // first, so the window's onClose finds nothing left to free
+		try {
+			if (windowsService != null && typeof windowsService.Close === "function") {
+				windowsService.Close(WINDOW_ID);
+			}
+		} catch (e) {
+			// Already closed.
+		}
+		return wasOpen;
+	}
+
+	// The monitor that holds Rune's window and Rune's window itself, both in logical points. Displays() and
+	// ParentBounds() answer physical pixels with the monitor's `scale` (seen live: 3440 wide at 1.25), while
+	// Windows.Open takes logical points. null when the host gives no displays.
+	function screenAndParent() {
+		let parent = null;
+		let displays = null;
+		try {
+			parent = typeof windowsService.ParentBounds === "function" ? windowsService.ParentBounds() : null;
+		} catch (e) {
+			parent = null;
+		}
+		try {
+			displays = typeof windowsService.Displays === "function" ? windowsService.Displays() : null;
+		} catch (e) {
+			displays = null;
+		}
+		const list = Array.isArray(displays) ? displays.filter((d) => d != null && typeof d.x === "number" && typeof d.width === "number") : [];
+		if (list.length === 0) {
+			return null;
+		}
+		const hasParent = parent != null && typeof parent.x === "number" && typeof parent.width === "number";
+		let display = null;
+		if (hasParent) {
+			const cx = parent.x + parent.width / 2;
+			const cy = parent.y + (parent.height ?? 0) / 2;
+			display = list.find((d) => cx >= d.x && cx <= d.x + d.width && cy >= d.y && cy <= d.y + (d.height ?? 0)) ?? null;
+		}
+		display = display ?? list.find((d) => d.primary === true) ?? list[0];
+		const s = typeof display.scale === "number" && display.scale > 0 ? display.scale : 1;
+		const work = {
+			x: (typeof display.workX === "number" ? display.workX : display.x) / s,
+			y: (typeof display.workY === "number" ? display.workY : display.y) / s,
+			width: (typeof display.workWidth === "number" ? display.workWidth : display.width) / s,
+			height: (typeof display.workHeight === "number" ? display.workHeight : display.height ?? WINDOW_HEIGHT * s) / s,
+		};
+		const ps = hasParent && typeof parent.scale === "number" && parent.scale > 0 ? parent.scale : s;
+		const frame = hasParent
+			? { x: parent.x / ps, y: parent.y / ps, width: parent.width / ps, height: (parent.height ?? work.height * ps) / ps }
+			: work;
+		return { work, frame };
+	}
+
+	// Centered over Rune's window, clamped to it.
+	function placement() {
+		const area = screenAndParent();
+		if (area == null) {
+			return null;
+		}
+		const box = area.frame;
+		const size = windowSize(floating.frame);
+		const width = Math.round(Math.min(size.width, box.width - 24));
+		const height = Math.round(Math.min(size.height, box.height - 48));
+		return { x: Math.round(box.x + (box.width - width) / 2), y: Math.round(box.y + (box.height - height) / 2), width, height };
+	}
+
+	function place() {
+		const opts = { title: floating.title, ...windowSize(floating.frame), alwaysOnTop: true };
+		const spot = placement();
+		if (spot != null) {
+			Object.assign(opts, spot);
+		}
+		windowsService.Open(WINDOW_ID, opts);
+	}
+
+	// Opens the call page in the window, in the phone frame `opts.frame` (an id of FRAMES; anything else: none).
+	// Returns `[true, null]`, or `[false, reason]` so the caller can fall back. A window already calling this bot is
+	// only brought forward: a new frame shows on the next call.
+	async function openWindow(bot, title, opts) {
+		const frame = frameOf(opts != null ? opts.frame : null);
+		if (!windowAvailable()) {
+			return [false, t("call.window.unavailable")];
+		}
+		const [url, why] = await ensure(bot);
+		if (url == null) {
+			return [false, why ?? t("call.notReady")];
+		}
+		if (floating.botId === bot.id && windowOpen()) {
+			// Already calling this bot: bring the same window forward, where it is.
+			try {
+				windowsService.Focus(WINDOW_ID);
+			} catch (e) {
+				// Still open: nothing else to do.
+			}
+			return [true, null];
+		}
+		closeWindow();
+		const dialed = callOptions.autoDial !== false ? url + "&autocall=1" : url;
+		const target = frame != null ? dialed + "&frame=" + frame : dialed;
+		let embedId = null;
+		try {
+			const spec = { url: target, title: title ?? "", backgroundColor: "#141414" };
+			if (frame == null) {
+				spec.css = EMBED_FILL_CSS; // the frame needs the page's own layout
+			}
+			embedId = await embeds.CreateAsync(spec);
+		} catch (e) {
+			trace("window: CreateAsync failed " + (e != null && e.message != null ? e.message : String(e)));
+			embedId = null;
+		}
+		if (typeof embedId !== "string" || embedId === "") {
+			return [false, t("call.window.failed")];
+		}
+		floating.embedId = embedId;
+		floating.botId = bot.id;
+		floating.title = title ?? "";
+		floating.frame = frame;
+		try {
+			place();
+		} catch (e) {
+			trace("window: Open failed " + (e != null && e.message != null ? e.message : String(e)));
+			releaseEmbed();
+			return [false, t("call.window.failed")];
+		}
+		trace("window: opened for " + bot.id);
+		return [true, null];
+	}
+
+	try {
+		if (ui != null && ctx != null && typeof ctx.AddWindow === "function" && typeof ui.embed === "function") {
+			ctx.AddWindow({
+				id: WINDOW_ID,
+				title: t("call.window.title"),
+				width: WINDOW_WIDTH,
+				height: WINDOW_HEIGHT,
+				minWidth: 320,
+				minHeight: 480,
+				alwaysOnTop: true,
+				render: (view) => {
+					const id = floating.embedId;
+					const build = () =>
+						id == null
+							? ui.box({ w: "full", h: "full", fill: "background-base" })
+							: ui.embed({ key: "call-embed-" + id, embed: id, w: "full", h: "full", label: floating.title || t("call.window.title") });
+					return view != null && typeof view.Memo === "function" ? view.Memo("call-window", String(id ?? ""), build) : build();
+				},
+				onClose: () => {
+					// The user closed the window (its X): free the page, which ends the call's audio.
+					releaseEmbed();
+				},
+			});
+			windowRegistered = true;
+		}
+	} catch (e) {
+		windowRegistered = false;
+		trace("window: AddWindow failed " + (e != null && e.message != null ? e.message : String(e)));
+	}
+
 	// The menu item and the command: the same page in the session's side region, or the system browser when this build
 	// has no embedded one.
 	// Opens the call page in the system browser. Returns true when it was handed over.
@@ -938,6 +1196,7 @@ function create(ctx, deps) {
 		if (ctx != null && ctx.Disposing != null && typeof ctx.Disposing.Connect === "function") {
 			ctx.Disposing.Connect(() => {
 				disposed = true;
+				closeWindow();
 				stop();
 			});
 		}
@@ -948,6 +1207,9 @@ function create(ctx, deps) {
 	return {
 		openCall,
 		openExternal,
+		openWindow,
+		closeWindow,
+		windowAvailable,
 		ensure,
 		attach,
 		detach,

@@ -110,6 +110,11 @@ Bots can hold real-time voice calls through **Fish Audio**, **OpenAI** (Realtime
 **Grok / xAI**, with optional `think_with_opencode` delegation to the bot's real OpenCode session (tools, skills, and
 memory). Start a call from the green phone pill, the command palette, or by asking the bot (`bots_call`).
 
+- **Where calls open:** Settings › Bots › Calls › **Open calls in**: a phone-sized **Window** (default, always on top,
+  opened centered over Rune; drag it anywhere), the **Bot's panel**, or the **System browser**. **Phone frame** draws an
+  iPhone 14 Pro, Pixel 6 Pro, Galaxy S8 or iPhone 8 around the window, from
+  [Devices.css](https://github.com/picturepan2/devices.css) (MIT).
+
 - **Setup guide for OpenCode agents & users:** [`call/AGENT_SETUP_GUIDE.md`](call/AGENT_SETUP_GUIDE.md) ([Español](call/AGENT_SETUP_GUIDE.es.md))
 - **Fish Audio step-by-step:** [`call/GUIDE.md`](call/GUIDE.md) ([Español](call/GUIA.md)) · **Standalone notes:** [`call/README.md`](call/README.md)
 - **Zero tunnel for every provider:** the four run `think_with_opencode` as a **Client Tool** inside the page, over the

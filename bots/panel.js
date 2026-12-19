@@ -1412,92 +1412,51 @@ function teamSection(view, bot) {
 }
 
 // The green phone beside the bot's name, shown only when the optional call module loaded (it replaces Open chat).
-// Rune refuses a third-party plugin's Browser.OpenAsync while the session's native browser is attached
-// (host surfaces/browser/rpc/suppression.rs), so the press asks the bot (deps.askCall, init.js): its bots_call tool
-// starts the call server and the bot opens the phone page with its own browser tool, in this session's side pane
-// inside Rune, and the page dials as soon as it loads (?autocall=1).
-// The green phone (icons/call-green.svg) as a data URL for the markdown link image.
+// A real button: the press goes to deps.startCall (init.js), which follows Settings › Bots › "Open calls in"
+// (floating window, the bot's panel or the system browser). It used to be an invisible markdown link, which Rune
+// handed to the system browser whenever no session was in front, so the call opened in Chrome.
+// The green phone (icons/call-green.svg) as a data URL.
 const CALL_ICON = "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI2NCIgaGVpZ2h0PSI2NCIgdmlld0JveD0iMCAwIDY0IDY0Ij48Y2lyY2xlIGN4PSIzMiIgY3k9IjMyIiByPSIzMSIgZmlsbD0iIzIyQzU1RSIvPjxwYXRoIGZpbGw9IiNmZmYiIGQ9Ik0yNS42IDE3LjVjLS45LTEuNC0yLjctMS45LTQuMi0xLjFsLTMuMSAxLjdjLTEuNi45LTIuNiAyLjctMi40IDQuNi42IDYuMyAzLjUgMTIuMyA4LjEgMTYuOSA0LjYgNC42IDEwLjYgNy41IDE2LjkgOC4xIDEuOS4yIDMuNy0uOCA0LjYtMi40bDEuNy0zLjFjLjgtMS41LjMtMy4zLTEuMS00LjJsLTQuOS0zLjFjLTEuMy0uOC0zLS42LTQuMS41bC0xLjYgMS42Yy0zLjYtMS44LTYuNS00LjctOC4zLTguM2wxLjYtMS42YzEuMS0xLjEgMS4zLTIuOC41LTQuMXoiLz48L3N2Zz4=";
 
-// The call URL per bot: the call server starts once in the background, so the green phone can be a plain link.
-// Failed attempts retry after a short cooldown instead of leaving the pill permanently disabled.
-const callUrls = new Map();
-const CALL_RETRY_MS = 5000;
-function callUrlFor(bot) {
-  const state = callUrls.get(bot.id);
-  const now = Date.now();
-  if (state != null) {
-    if (state.url != null || state.pending || (state.failedAt != null && now - state.failedAt < CALL_RETRY_MS)) {
-      return state.url;
-    }
-  }
-  callUrls.set(bot.id, { url: null, pending: true, failedAt: null });
-  setTimeout(async () => {
-    let resolved = null;
-    try {
-      const [url] = await deps.call.ensure(bot);
-      resolved = url ?? null;
-    } catch (e) {
-      resolved = null;
-    }
-    callUrls.set(bot.id, { url: resolved, pending: false, failedAt: resolved == null ? Date.now() : null });
-    deps.changed.Fire();
-  }, 0);
-  return null;
-}
-
-// The pill: "Call" then the green circle; the whole pill is the link.
-// Memoized so the header's animation frames never re-parse the hidden markdown link.
 const CALL_W = 100;
 const CALL_H = 36;
+const calling = new Set();
 
 function callButton(view, bot) {
-  const url = callUrlFor(bot);
-  const opts = typeof deps.call.options === "function" ? deps.call.options() : null;
-  const dial = opts == null || opts.autoDial !== false ? "&autocall=1" : "";
   const label = deps.t("call.start", { name: bot.name });
-  const memoVersion = (url ?? "") + "|" + dial + "|" + label;
-  return view.Memo("call-btn:" + bot.id, memoVersion, () => {
-    const children = [
-      ui.row({ key: "call-face", pin: { left: 0, top: 0 }, w: CALL_W, h: CALL_H, pl: 14, pr: 2, gap: 8, align: "center", justify: "end" }, [
-        ui.text(deps.t("call.button"), { size: 13, weight: "semibold", color: "text-strong" }),
-        ui.image({ key: "call-img", src: CALL_ICON, w: 32, h: 32, label }),
-      ]),
-    ];
-    if (url != null) {
-      // An invisible link (braille blanks are not whitespace, so the link survives) laid over the pill: a link the
-      // user clicks is opened by Rune itself in this session's browser pane ("Open links in OpenCode").
-      // Rune skips hit-testing when opacity <= 0.01 (crates/rune/src/node.rs), so 0.015 keeps clicks working while
-      // making the hover underline and globe icon visually imperceptible (~3/255 alpha).
-      children.push(
-        ui.box({ key: "call-hit", pin: { left: -36, top: 0 }, w: CALL_W + 36, h: CALL_H, opacity: 0.015, cursor: "pointer" }, [
-          ui.markdown({
-            key: "call-link",
-            source: "[" + "⠀".repeat(24) + "](" + url + dial + ")",
-            size: 64,
-            lineHeight: 80,
-            selectable: false,
-            cursor: "pointer",
-            label,
-            help: label,
-          }),
-        ]),
-      );
-    }
-    return ui.box({
-      key: "call",
-      w: CALL_W,
-      h: CALL_H,
-      radius: 18,
-      fill: "surface-2",
-      border: "border-weak",
-      clip: true,
-      hover: "surface-hover",
-      cursor: url != null ? "pointer" : "default",
-      opacity: url != null ? 1 : 0.5,
-      help: label,
-    }, children);
-  });
+  const busy = calling.has(bot.id);
+  return view.Memo("call-btn:" + bot.id, label + "|" + busy, () => ui.box({
+    key: "call",
+    w: CALL_W,
+    h: CALL_H,
+    radius: 18,
+    fill: "surface-2",
+    border: "border-weak",
+    clip: true,
+    hover: "surface-hover",
+    cursor: busy ? "default" : "pointer",
+    opacity: busy ? 0.6 : 1,
+    label,
+    help: label,
+    onPress: async () => {
+      if (calling.has(bot.id) || typeof deps.startCall !== "function") {
+        return;
+      }
+      calling.add(bot.id);
+      deps.changed.Fire();
+      try {
+        await deps.startCall(bot);
+      } finally {
+        calling.delete(bot.id);
+        deps.changed.Fire();
+      }
+    },
+  }, [
+    ui.row({ key: "call-face", w: CALL_W, h: CALL_H, pl: 14, pr: 2, gap: 8, align: "center", justify: "end" }, [
+      ui.text(deps.t("call.button"), { size: 13, weight: "semibold", color: "text-strong" }),
+      ui.image({ key: "call-img", src: CALL_ICON, w: 32, h: 32, label }),
+    ]),
+  ]));
 }
 
 function conversation(view, bot) {

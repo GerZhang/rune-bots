@@ -341,7 +341,11 @@ function composerBefore(view, props) {
       variant: "ghost",
       size: "small",
       onPress: () => {
-        deps.askCall(bot);
+        if (typeof deps.startCall === "function") {
+          deps.startCall(bot);
+        } else {
+          deps.askCall(bot);
+        }
       },
     }));
   }
@@ -1518,8 +1522,36 @@ function callSections() {
     label: deps.t("call.option." + name),
     onChange: (event) => saveCall({ options: { [name]: event.checked === true } }),
   })));
+  // Where calls open: a Bots pref (not a call-server option), so it applies at once and needs no server.
+  const modeValue = typeof deps.callMode === "function" ? deps.callMode() : "window";
+  const windowOk = typeof deps.callWindowAvailable !== "function" || deps.callWindowAvailable();
+  const modeRow = ui.settingsRow({
+    id: "callOpenMode",
+    title: deps.t("call.openMode"),
+    description: deps.t(windowOk ? "call.openMode.description" : "call.openMode.noWindow"),
+  }, ui.select({
+    key: "callOpenMode",
+    value: modeValue,
+    options: ["window", "panel", "browser"].map((id) => ({ value: id, label: deps.t("call.openMode." + id) })),
+    onChange: (event) => {
+      deps.setPref("callOpenMode", event.value ?? "window");
+    },
+  }));
+  const frameValue = typeof deps.getPref === "function" ? deps.getPref("callFrame") ?? "none" : "none";
+  const frameRow = ui.settingsRow({
+    id: "callFrame",
+    title: deps.t("call.frame"),
+    description: deps.t("call.frame.description"),
+  }, ui.select({
+    key: "callFrame",
+    value: frameValue,
+    options: ["none", "iphone-14-pro", "google-pixel-6-pro", "galaxy-s8", "iphone-8"].map((id) => ({ value: id, label: deps.t("call.frame." + id) })),
+    onChange: (event) => {
+      deps.setPref("callFrame", event.value ?? "none");
+    },
+  }));
   return [
-    ui.settingsList({ title: deps.t("call.options.title") }, optionRows),
+    ui.settingsList({ title: deps.t("call.options.title") }, [modeRow, frameRow].concat(optionRows)),
     ui.settingsList(
       { title: deps.t("call.keys.titleCount", { set: setCount, total: CALL_KEYS.length }) },
       [ui.settingsRow({ id: "keysNote", title: deps.t("call.keys.note") })].concat(keyRows),

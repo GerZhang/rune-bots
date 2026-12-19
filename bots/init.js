@@ -2748,8 +2748,41 @@ module.exports = plugin.defineWindow((ctx) => {
 			callingBots.delete(bot.id);
 		}
 	}
+	// Settings › Bots › "Open calls in": where every Call entry (the green phone, the composer strip, the menus and the
+	// command) shows the phone page. "window" (default): an always-on-top Rune window centered over Rune (a plugin
+	// Dialog can't host the page); when this host cannot make one the call falls back to the bot's panel. "panel": the
+	// bot opens it in its session's browser pane. "browser": the system browser. Anything else (an older "inapp" or
+	// "dialog") means the window.
+	const CALL_MODES = ["window", "panel", "browser"];
+	function callMode() {
+		const value = getPrefs().callOpenMode;
+		return CALL_MODES.includes(value) ? value : "window";
+	}
+	async function startCall(bot) {
+		if (bot == null || call == null) {
+			return;
+		}
+		const mode = callMode();
+		if (mode === "browser") {
+			await call.openExternal(bot);
+			return;
+		}
+		if (mode === "window" && typeof call.openWindow === "function") {
+			const [ok, why] = await call.openWindow(bot, t("call.window.titleFor", { name: bot.name }), { frame: getPrefs().callFrame });
+			if (ok) {
+				return;
+			}
+			logCall("floating window failed: " + String(why ?? "?").slice(0, 160));
+			toast.Show({ title: t("call.window.fallback"), description: why ?? "", variant: "info" });
+		}
+		await askCall(bot);
+	}
 	if (viewDeps.call != null) {
 		viewDeps.askCall = askCall;
+		viewDeps.startCall = startCall;
+		viewDeps.callMode = callMode;
+		viewDeps.getPref = (key) => getPrefs()[key];
+		viewDeps.callWindowAvailable = () => typeof call.windowAvailable === "function" && call.windowAvailable() === true;
 	}
 
 	if (call != null && call.available()) {
@@ -2780,7 +2813,7 @@ module.exports = plugin.defineWindow((ctx) => {
 			run: (sessionId) => {
 				const bot = callBot(sessionId);
 				if (bot != null) {
-					call.openCall(bot);
+					startCall(bot);
 				}
 			},
 		});
@@ -2794,7 +2827,7 @@ module.exports = plugin.defineWindow((ctx) => {
 			run: () => {
 				const bot = callBot(null);
 				if (bot != null) {
-					call.openCall(bot);
+					startCall(bot);
 				}
 			},
 		});
@@ -2811,7 +2844,7 @@ module.exports = plugin.defineWindow((ctx) => {
 					run: () => {
 						const bot = callBot(currentRouteSession());
 						if (bot != null) {
-							call.openCall(bot);
+							startCall(bot);
 						}
 					},
 				});
