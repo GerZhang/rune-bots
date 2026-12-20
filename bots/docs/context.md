@@ -1,105 +1,60 @@
-# How Bots manages context
+# Bots 如何管理上下文
 
 [En español](context.es.md)
 
-Bots gives each bot one persistent chat, so a conversation can run for months without the user starting
-over. Keeping that chat alive is the point — and the cost. The model remembers nothing on its own:
-every step resends the whole session, not just the newest message. A long bot chat can reach 600k
-tokens, and without housekeeping every turn pays for all of it again.
+Bots 为每个机器人提供一个持久聊天，因此对话可以持续数月而不需要用户重新开始。让聊天保持存活正是目的，也是成本所在。模型自身不记得任何内容：每一步都会重新发送整个会话，而不仅仅是最新消息。一个很长的机器人聊天可能达到 600k tokens；如果不做整理，每一轮都要为全部内容再次付费。
 
-## Why context is the bill
+## 为什么上下文就是账单
 
-- **Nothing carries over between steps.** What a bot "knows" inside its chat is only the transcript the
-  host sends with each request. There is no memory on the model side, so a bigger transcript means a
-  bigger request, every single time.
-- **On the OpenCode Go plan, repetition spends quota.** Resending the same history turn after turn is
-  not a rounding error: a 600k-token session re-bills most of that history on every message, and the
-  spend grows with the chat instead of with the work actually done.
-- **The prompt cache is the discount for what does not change.** When the start of the prompt stays the
-  same from one request to the next, the provider can reuse it instead of processing it from scratch.
-  Most rules below exist to protect that discount: shrink the transcript before it grows without
-  bound, and keep the stable part of the prompt stable.
+- **步骤之间没有任何内容会自动延续。** 机器人在其聊天中“知道”的内容，只是宿主随每次请求发送的会话记录。模型侧没有记忆，因此更大的会话记录意味着每一轮都发出更大的请求。
+- **在 OpenCode Go 套餐中，重复发送会消耗额度。** 一轮又一轮地重发相同历史不是小误差：一个 600k tokens 的会话会在每条消息上重新计费大部分历史，支出随聊天长度增长，而不是随实际完成的工作增长。
+- **提示词缓存是“不变内容”的折扣。** 当提示词的开头在请求之间保持不变时，服务商可以复用它，而不必从头处理。下面大多数规则都是为了保护这项折扣：在会话记录无限增长前将其缩小，并保持提示词中稳定的部分稳定。
 
-Compaction (summarising the older turns) is the main tool; the rest of this page is when it runs, what
-happens when it fails, and how Bots keeps side work out of the persistent chat in the first place.
+压缩（总结较早的轮次）是主要工具；本页其余内容说明它何时运行、失败时会怎样，以及 Bots 如何从一开始就把旁支工作挡在持久聊天之外。
 
-## Compaction
+## 压缩
 
-Compaction asks the host to fold the older part of a session into a summary, so the bot keeps room to
-work without losing the thread. The bot's memory files are not deleted by compacting; the transcript
-is what shrinks.
+压缩会请求宿主把会话较早的部分折叠成摘要，让机器人保留工作空间而不丢失线索。压缩不会删除机器人的记忆文件；缩小的是会话记录。
 
-### When it runs
+### 何时运行
 
-The size threshold is the smaller of two numbers: `threshold = min(fixed cap, 50% of the model window)`.
+大小阈值取两个数字中较小的一个：`threshold = min(fixed cap, 50% of the model window)`。
 
-- **The fixed cap** is a setting: **200k tokens by default**, adjustable to 100k, 150k or 300k. There
-  is also a **"model window"** setting, which sets the cap itself to 50% of the window — the same half
-  the threshold would take anyway, with no fixed number on top.
-- **Half the window** is a hard ceiling for known windows: with a 256k window the threshold is 128k
-  even if the cap allows 200k, because the upper half stays free as working room.
-- **With no known window**, the fixed cap decides on its own. Bots does not invent a window size to
-  fill the gap; the panel shows the size as unknown rather than guessing (see the changelog).
+- **固定上限** 是一个设置：**默认 200k tokens**，可调整为 100k、150k 或 300k。还有一个 **“模型窗口”** 设置，会把上限设为模型窗口的 50%——本来就取一半，不再叠加固定的数字。
+- **窗口的一半** 是对已知窗口的硬上限：对于 256k 的窗口，即使固定上限允许 200k，阈值也是 128k，因为上半部分要留作工作空间。
+- **没有已知窗口时**，由固定上限单独决定。Bots 不会凭空编造窗口大小；面板会显示大小未知，而不是猜测（参见更新日志）。
 
-Two more triggers sit beside the threshold:
+阈值之外还有两个触发条件：
 
-- **An idle chat compacts early.** A chat resting 50 minutes with 100k tokens or more is compacted
-  before the prompt cache expires, so the compaction request itself can still reuse the cached prefix
-  instead of paying full price just to shrink the session.
-- **Only one compaction runs at a time.** A second trigger does not start a parallel compaction;
-  summaries pile up neither in cost nor in races over the same session.
+- **空闲聊天会更早压缩。** 一个已静止 50 分钟且达到 100k tokens 以上的聊天，会在提示词缓存过期之前被压缩，这样压缩请求本身仍能复用已缓存的前缀，而不是为了缩小会话支付全价。
+- **同一时间只运行一个压缩。** 第二个触发条件不会启动并行压缩；摘要既不会在成本上堆积，也不会在同一个会话上相互竞争。
 
-### When compaction fails
+### 压缩失败时
 
-A failed compaction is never silent:
+压缩失败从不静默：
 
-- **Retries.** Bots tries again after 60 seconds, then after 5 minutes, then after 15 minutes.
-- **A visible error.** Failures show in the bot's panel, so the user can tell that the chat is not
-  being compacted and why.
-- **A way out.** If the session does not shrink after compacting, or compaction fails three times, the
-  panel suggests starting a new conversation with a handoff — open work, recent facts and your last
-  three requests (word for word) carry over, and the new session starts small instead of looping on a
-  transcript that will not shrink.
+- **重试。** Bots 会在 60 秒后重试，然后 5 分钟，再然后 15 分钟。
+- **可见的错误。** 失败会显示在机器人面板中，让用户知道聊天没有被压缩以及原因。
+- **出路。** 如果压缩后会话没有缩小，或压缩连续失败三次，面板会建议通过交接开始新对话——待办事项、最近的事实和你最近三次请求（逐字保留）都会带过去，新会话会以较小的规模开始，而不是在一个不会缩小的记录上反复循环。
 
-## A stable prompt, learned facts on hold
+## 稳定的提示词，暂存的已学事实
 
-What a bot learns during a chat is already in that chat's transcript, so the bot sees it on the next
-step without help. Promoting a freshly learned fact into the system prompt right away would add
-nothing the session does not already have — but it would change the stable prefix and forfeit the
-prompt cache on the following turn.
+机器人在聊天中学到的内容已经在该聊天的记录中，因此它在下一步无需额外帮助就能看到。如果把刚学到的事实立即提升到系统提示词中，并不会增加会话已有的内容——却会改变稳定的前缀，让下一轮失去提示词缓存。
 
-So learned facts wait for a moment when the prompt changes anyway: when the session has rested for
-10 minutes, or right after a compaction (where the summarised transcript may have dropped the exact
-wording, and the learned fact now belongs in the prompt).
+因此，已学到的事实会等到提示词本来就要变化的时候再进入：会话静止 10 分钟后，或刚刚完成一次压缩之后（此时被总结的记录可能已丢失精确措辞，而学到的事实现在应当进入提示词）。
 
-Changes the user makes are different: instructions, model and permissions apply **immediately**,
-mid-conversation if needed. The user asked for them just now — a permission change in particular
-cannot wait ten minutes — so Bots pays the one uncached turn that changing the prefix costs.
+用户的更改则不同：指令、模型和权限会 **立即** 生效，必要时可在一轮对话进行中生效。这是用户刚刚要求的——权限更改尤其不能等十分钟——因此 Bots 愿意为这次前缀变化支付一次未命中缓存的回合。
 
-## Bot-to-bot conversations
+## 机器人之间的对话
 
-When one bot asks another (`bots_ask`), the question is sent asking for a brief answer, and the reply
-that comes back is trimmed to **4,000 characters** by default (the `context.teamReplyMax` preference,
-500 to 20,000).
+当一个机器人向另一个机器人提问（`bots_ask`）时，问题会以“请简短回答”的形式发送，返回的回复默认会被裁剪到 **4,000 个字符**（偏好项 `context.teamReplyMax`，可设为 500 到 20,000）。
 
-The cap is on the way back and for a reason: a long reply lands in the asking bot's persistent chat
-and is resent on every later turn, so its cost compounds. Trimming the return keeps a helpful answer
-from becoming a permanent tax on the asker's transcript, while the setting leaves room for questions
-that genuinely need a longer answer.
+限制在返回路径上是有原因的：长回复会落入提问机器人的持久聊天，并在之后的每一轮被重新发送，成本会不断累积。裁剪返回内容可以避免一个有用的回答变成提问者会话记录上的永久税负，同时该设置也为确实需要更长回答的问题留出空间。
 
-## Routines run outside the chat
+## 例行任务在聊天之外运行
 
-New routines run in a subagent by default — an ephemeral session outside the bot's chat — instead of
-posting their turns into the persistent transcript. Scheduled work produces logs, tool output and
-bookkeeping the bot rarely needs to reread; keeping it out means the chat only carries the
-conversation, and the routine's noise is not resent (and re-billed) on every later turn. A routine can
-still be set to run in the bot's own chat when its work really belongs to the conversation, and
-routines created before this option keep running where they always ran.
+新例行任务默认在子智能体中运行——一个位于机器人聊天之外、临时存在的会话——而不是把运行轮次写进持久记录。定时工作会产生日志、工具输出和记账信息，机器人很少需要重读这些内容；把它们挡在外面意味着聊天只承载真正的对话，例行任务的噪音不会在之后的每一轮被重新发送（并重新计费）。当工作确实属于对话时，例行任务仍可设置为在机器人自己的聊天中运行；在此选项出现之前创建的任务会继续在原来的位置运行。
 
-## Noticing compaction by the host
+## 感知宿主发起的压缩
 
-The host can compact a session on its own, outside Bots. Bots notices by watching the session's size:
-it tracks the peak usage, and a fall to **below 60% of that peak** is read as a host compaction, with
-the peak reset to the current size. That keeps later threshold and idle checks working from the size
-the session actually has — and keeps a host compaction from looking like a Bots compaction that failed
-to shrink anything. It is a heuristic read from usage numbers, not an event the host announces.
+宿主可以在 Bots 之外自行压缩会话。Bots 通过观察会话大小来感知：它会跟踪峰值用量，当用量降到该峰值 **60% 以下** 时，会将其视作宿主压缩，并把峰值重置为当前大小。这样后续的阈值和空闲检查就能基于会话实际的规模工作，也避免宿主压缩被误认成一次没有缩小任何内容的 Bots 压缩。这是根据用量数字做出的启发式判断，并不是宿主宣告的事件。

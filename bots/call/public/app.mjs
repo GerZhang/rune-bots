@@ -27,13 +27,13 @@ const client = {
 const phone = $('phone');
 const SHEETS = ['botSheet', 'brainSheet', 'chatSheet'];
 const LS_BOT = 'rune-call.bot';
-const AGENT_LABEL = { initializing: 'Thinking…', listening: 'Listening…', thinking: 'Thinking…', speaking: 'Speaking…' };
-const MODEL_LABEL = { fish: 'Model that thinks', openai: 'Model that thinks', elevenlabs: 'Model that thinks', grok: 'Model that thinks' };
+const AGENT_LABEL = { initializing: '思考中…', listening: '聆听中…', thinking: '思考中…', speaking: '说话中…' };
+const MODEL_LABEL = { fish: '负责思考的模型', openai: '负责思考的模型', elevenlabs: '负责思考的模型', grok: '负责思考的模型' };
 const BRAIN_HINT = {
-  fish: "Fish's model (Gemma) talks; the bot's OpenCode model thinks in the background and leaves long answers in the chat. Fish bills the call per minute.",
-  elevenlabs: "ElevenLabs' model talks; the bot's OpenCode model thinks in the background and leaves long answers in the chat. Uses your ElevenLabs monthly credits.",
-  openai: "OpenAI's realtime model talks; the bot's OpenCode model thinks in the background and leaves long answers in the chat. OpenAI bills the call.",
-  grok: "Grok's realtime voice model (xAI) talks; the bot's OpenCode model thinks in the background and leaves long answers in the chat. xAI bills the call.",
+  fish: "Fish 的模型（Gemma）负责说话；机器人的 OpenCode 模型在后台思考并在聊天中留下长回答。Fish 按分钟计费。",
+  elevenlabs: "ElevenLabs 的模型负责说话；机器人的 OpenCode 模型在后台思考并在聊天中留下长回答。消耗你的 ElevenLabs 月度额度。",
+  openai: "OpenAI 的实时模型负责说话；机器人的 OpenCode 模型在后台思考并在聊天中留下长回答。OpenAI 按通话计费。",
+  grok: "Grok 的实时语音模型（xAI）负责说话；机器人的 OpenCode 模型在后台思考并在聊天中留下长回答。xAI 按通话计费。",
 };
 const voiceOf = (p) => (p === 'openai' || p === 'elevenlabs' || p === 'grok' ? p : 'fish');
 
@@ -123,7 +123,7 @@ function renderVoice() {
   const select = $('voice');
   select.textContent = '';
   for (const v of store.voices.filter((x) => x.lang === lang)) {
-    select.append(new Option(`${v.name} · ${v.gender === 'f' ? 'woman' : 'man'} · ${v.desc}`, v.id, false, v.id === store.cfg.voiceId));
+    select.append(new Option(`${v.name} · ${v.gender === 'f' ? '女声' : '男声'} · ${v.desc}`, v.id, false, v.id === store.cfg.voiceId));
   }
   $('instr').value = store.cfg.instructions;
 }
@@ -140,7 +140,7 @@ function renderVoiceModels() {
   }
   const current = ids.includes(store.cfg.voiceModel) ? store.cfg.voiceModel : '';
   select.textContent = '';
-  select.append(new Option('Provider default', '', false, current === ''));
+  select.append(new Option('服务商默认', '', false, current === ''));
   for (const m of models) {
     const id = typeof m === 'string' ? m : m.id;
     if (typeof id !== 'string' || !id) continue;
@@ -206,7 +206,7 @@ function stopTimer() { clearInterval(tick); tick = null; }
 function setAgent(value) {
   const agent = value === 'listening' || value === 'thinking' || value === 'speaking' ? value : 'idle';
   phone.dataset.agent = agent;
-  $('stateLabel').textContent = store.state === 'idle' ? 'Ready to call' : AGENT_LABEL[value] || 'Online';
+  $('stateLabel').textContent = store.state === 'idle' ? '准备呼叫' : AGENT_LABEL[value] || '在线';
   avatarHandles.get($('chipAvatar'))?.setPose?.(agent);
   spectrum.setMode(store.state === 'connecting' ? 'connecting' : agent);
 }
@@ -215,8 +215,8 @@ function setState(value) {
   const prev = store.state;
   store.state = value;
   phone.dataset.state = value;
-  $('callHint').textContent = value === 'idle' ? 'Tap to call' : value === 'connecting' ? 'Calling…' : 'Tap to hang up';
-  $('call').setAttribute('aria-label', value === 'idle' ? 'Call' : 'Hang up');
+  $('callHint').textContent = value === 'idle' ? '点击呼叫' : value === 'connecting' ? '呼叫中…' : '点击挂断';
+  $('call').setAttribute('aria-label', value === 'idle' ? '呼叫' : '挂断');
   const live = value === 'connected';
   $('mute').disabled = !live;
   $('msg').disabled = !live;
@@ -225,13 +225,13 @@ function setState(value) {
   if (live) {
     startTimer();
     setAgent(phone.dataset.agent);
-    log('sys', 'Call started');
+    log('sys', '通话已开始');
   } else {
     stopTimer();
     $('timer').textContent = store.bot?.description || '';
     if (value === 'idle') { spectrum.reset(); setAgent('idle'); }
     if (value === 'connecting') spectrum.setMode('connecting');
-    if (prev === 'connecting' || prev === 'connected') log('sys', 'Call ended');
+    if (prev === 'connecting' || prev === 'connected') log('sys', '通话已结束');
   }
 }
 
@@ -268,7 +268,7 @@ function paintBot() {
   $('botName').textContent = bot.name || bot.id;
   if (store.state === 'idle') {
     $('timer').textContent = bot.description || '';
-    $('captionText').textContent = `Hi, I'm ${bot.name || bot.id}. Tap the green button to call me.`;
+    $('captionText').textContent = `嗨，我是 ${bot.name || bot.id}。点击绿色按钮呼叫。`;
   }
   spectrum.setColor(bot.color);
   mountInto($('chipAvatar'), bot, 76);
@@ -314,7 +314,7 @@ function renderModels() {
   if (wanted && !models.includes(wanted)) models.unshift(wanted);
   select.textContent = '';
   for (const model of models) select.append(new Option(model, model, false, model === wanted));
-  if (!models.length) select.append(new Option('(no models)', '', true, true));
+  if (!models.length) select.append(new Option('（无模型）', '', true, true));
   store.model = wanted;
   $('modelLabel').textContent = MODEL_LABEL[store.provider] || MODEL_LABEL.fish;
   $('brainHint').textContent = BRAIN_HINT[store.provider] || BRAIN_HINT.fish;
@@ -435,11 +435,11 @@ client.addEventListener('answer', (e) => {
   paintAnswers();
 });
 const END_LABEL = {
-  agent_hangup: 'The agent hung up', agent_left: 'The agent disconnected', conversation_timeout: 'Call ended due to inactivity',
-  escalated: 'Call transferred', internal_error: 'The call ended because of an error', connection_lost: 'Connection lost',
+  agent_hangup: '智能体已挂断', agent_left: '智能体已断开', conversation_timeout: '长时间无操作，通话已结束',
+  escalated: '通话已转接', internal_error: '发生错误，通话已结束', connection_lost: '连接已断开',
 };
 client.addEventListener('ended', (e) => {
-  const text = END_LABEL[e.detail?.reason] || 'The call ended';
+  const text = END_LABEL[e.detail?.reason] || '通话已结束';
   $('captionText').textContent = text;
   log('sys', text);
 });
@@ -458,14 +458,14 @@ client.addEventListener('approval', (e) => {
   item.className = 'b apr';
   const head = document.createElement('div');
   head.className = 'ah';
-  head.textContent = `⚠ ${q.bot || 'The bot'} needs your OK`; // untrusted text: textContent only
+  head.textContent = `⚠ ${q.bot || '机器人'} 需要你的确认`; // untrusted text: textContent only
   const what = document.createElement('pre');
   what.className = 'aw';
   what.textContent = [q.action, ...(q.resources || [])].filter(Boolean).join('\n');
   const actions = document.createElement('div');
   actions.className = 'apr-actions';
-  const allow = document.createElement('button'); allow.type = 'button'; allow.className = 'apr-allow'; allow.textContent = 'Allow once';
-  const reject = document.createElement('button'); reject.type = 'button'; reject.className = 'apr-reject'; reject.textContent = 'Reject';
+  const allow = document.createElement('button'); allow.type = 'button'; allow.className = 'apr-allow'; allow.textContent = '允许一次';
+  const reject = document.createElement('button'); reject.type = 'button'; reject.className = 'apr-reject'; reject.textContent = '拒绝';
   const status = document.createElement('span'); status.className = 'apr-status';
   actions.append(allow, reject, status);
   item.append(head, what, actions);
@@ -474,18 +474,18 @@ client.addEventListener('approval', (e) => {
   const decide = async (decision) => {
     for (const b of [allow, reject]) b.disabled = true;
     const ok = await client.decide(q.id, decision).catch(() => false);
-    settleCard(q.id, !ok ? 'No longer waiting' : decision === 'once' ? 'Allowed' : 'Rejected');
+    settleCard(q.id, !ok ? '不再等待' : decision === 'once' ? '已允许' : '已拒绝');
   };
   allow.addEventListener('click', () => decide('once'));
   reject.addEventListener('click', () => decide('reject'));
-  $('captionText').textContent = 'Approval needed: allow or reject it in the chat.';
+  $('captionText').textContent = '需要确认：请在聊天中允许或拒绝。';
   openChat();
 });
 client.addEventListener('approvals', (e) => {
   const pending = new Set(e.detail || []);
-  for (const id of approvalCards.keys()) if (!pending.has(id)) settleCard(id, 'Expired');
+  for (const id of approvalCards.keys()) if (!pending.has(id)) settleCard(id, '已过期');
 });
-client.addEventListener('state', (e) => { if (e.detail === 'idle') for (const id of approvalCards.keys()) settleCard(id, 'Call ended'); });
+client.addEventListener('state', (e) => { if (e.detail === 'idle') for (const id of approvalCards.keys()) settleCard(id, '通话已结束'); });
 // Hanging up closes the call tab (the plugin opens it only for the call). A start that never connected keeps the tab,
 // so its error stays readable. window.close() is a no-op where the browser refuses it.
 let callStarted = false;
@@ -523,12 +523,12 @@ client.addEventListener('state', (e) => {
 client.addEventListener('error', () => { callErrored = true; });
 client.addEventListener('state', (e) => { if (e.detail === 'connected' && store.settings.options.openChat === true) openChat(); });
 // Start errors must be visible: the chat is hidden by default, so they also go to the caption.
-const MIC_HINT = 'Allow the microphone for this page (the mic icon in the address bar), then tap to call again.';
+const MIC_HINT = '请允许此页面使用麦克风（地址栏中的麦克风图标），然后再次点击呼叫。';
 function callFailed(value) {
   const detail = String(value?.message || value || 'unknown error').replace(/\s+/g, ' ').trim();
   const mic = /microphone|permission|denied|notallowed|mediadevices/i.test(detail); // getUserMedia rejected
-  const lead = store.state === 'connected' ? 'Call error' : 'Could not start the call';
-  $('captionText').textContent = mic ? `${lead}: the microphone is blocked. ${MIC_HINT}` : `${lead}: ${detail}`;
+  const lead = store.state === 'connected' ? '通话出错' : '无法开始通话';
+  $('captionText').textContent = mic ? `${lead}：麦克风被阻止。${MIC_HINT}` : `${lead}：${detail}`;
   log('sys', '⚠ ' + detail);
 }
 client.addEventListener('error', (e) => callFailed(e.detail));
@@ -588,7 +588,7 @@ $('instrReset').addEventListener('click', () => {
   renderVoice();
 });
 let sample = null;
-const stopSample = () => { if (sample) { sample.pause(); sample = null; } $('voicePlay').removeAttribute('aria-pressed'); $('voicePlay').setAttribute('aria-label', 'Play voice sample'); };
+const stopSample = () => { if (sample) { sample.pause(); sample = null; } $('voicePlay').removeAttribute('aria-pressed'); $('voicePlay').setAttribute('aria-label', '播放声音示例'); };
 $('voicePlay').addEventListener('click', async () => {
   const button = $('voicePlay');
   if (sample) { stopSample(); return; } // second tap stops the preview
@@ -599,7 +599,7 @@ $('voicePlay').addEventListener('click', async () => {
       const audio = new Audio(url); sample = audio;
       audio.addEventListener('ended', () => { if (sample === audio) stopSample(); });
       await audio.play();
-      button.setAttribute('aria-pressed', 'true'); button.setAttribute('aria-label', 'Stop voice sample');
+      button.setAttribute('aria-pressed', 'true'); button.setAttribute('aria-label', '停止声音示例');
     }
   } catch { stopSample(); /* sample unavailable or autoplay blocked */ }
   button.removeAttribute('aria-busy');
@@ -608,19 +608,19 @@ $('voicePlay').addEventListener('click', async () => {
 $('mute').addEventListener('click', async () => {
   const muted = $('mute').getAttribute('aria-pressed') !== 'true';
   $('mute').setAttribute('aria-pressed', String(muted));
-  $('mute').setAttribute('aria-label', muted ? 'Unmute microphone' : 'Mute microphone');
+  $('mute').setAttribute('aria-label', muted ? '取消静音麦克风' : '静音麦克风');
   try { await client.setMuted(muted); } catch (err) { log('sys', '⚠ ' + String(err?.message || err)); }
 });
 $('speaker').addEventListener('click', () => {
   const speakerOff = $('speaker').getAttribute('aria-pressed') !== 'true';
   $('speaker').setAttribute('aria-pressed', String(speakerOff));
-  $('speaker').setAttribute('aria-label', speakerOff ? 'Unmute speaker' : 'Mute speaker');
+  $('speaker').setAttribute('aria-label', speakerOff ? '取消静音扬声器' : '静音扬声器');
   for (const audio of document.querySelectorAll('audio[data-agent]')) audio.muted = speakerOff;
 });
 function setCaptions(on) {
   phone.classList.toggle('captions-off', !on);
   $('toggleCaption').setAttribute('aria-pressed', String(!on));
-  $('toggleCaption').setAttribute('aria-label', on ? 'Hide captions' : 'Show captions');
+  $('toggleCaption').setAttribute('aria-label', on ? '隐藏字幕' : '显示字幕');
 }
 $('toggleCaption').addEventListener('click', () => setCaptions(phone.classList.contains('captions-off')));
 $('txt').addEventListener('submit', (e) => {

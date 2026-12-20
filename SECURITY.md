@@ -1,29 +1,20 @@
-# Security
+# 安全说明
 
-Bots is local code. It runs inside OpenCode Rune with the privileges of the user who launched the app. It writes files
-through two backends in `agentfile.js`: **PowerShell on Windows**, and **POSIX `sh` on Linux**. The
-host's App platform is pinned at startup; on hosts that do not expose it, a PowerShell-first probe falls back to Linux
-when PowerShell is unavailable. Both backends keep the same confinement: agent ids are validated, paths stay inside the
-bot's own folder, symlinks/reparse points are rejected, and memory payloads go over stdin rather than the environment.
+Bots 是本地代码。它运行在 OpenCode Rune 内部，拥有启动应用的用户权限。它通过 `agentfile.js` 中的两个后端写入文件：**Windows 上的 PowerShell**，以及 **Linux 和 macOS 上的 POSIX `sh`**。宿主 App 报告的平台会在启动时固定；在未提供该服务的宿主上，会先用 PowerShell 探测，不可用时回退到 Linux。两个后端保持相同的约束：校验智能体 ID，路径限制在机器人自己的文件夹内，拒绝符号链接/重解析点，记忆内容通过 stdin 而不是环境变量传递。
 
-Files live under the OpenCode config directory: `%USERPROFILE%\.config\opencode` on Windows, and `$XDG_CONFIG_HOME/opencode`
-(default `$HOME/.config/opencode`) on Linux:
+文件位于 OpenCode 配置目录下：Windows 为 `%USERPROFILE%\.config\opencode`，Linux 和 macOS 为 `$XDG_CONFIG_HOME/opencode`（默认 `$HOME/.config/opencode`）：
 
-- Agent definitions: `~/.config/opencode/agents/<agent>.md`
-- Memory: `~/.config/opencode/bots/<agent>/` (`MEMORY.md`, `topics/*.md`, `archive.md`)
+- 智能体定义：`~/.config/opencode/agents/<agent>.md`
+- 记忆：`~/.config/opencode/bots/<agent>/`（`MEMORY.md`、`topics/*.md`、`archive.md`）
 
-Arch is the tested reference Linux distribution; other distros are not blocked.
+Arch 是 Linux 的参考测试发行版；其他发行版不受阻止。macOS 使用同一套 POSIX 后端。
 
-Review the source before you install it. Do not install it into the application directory, and do not enable it both
-from the profile and from `--plugin-dir`.
+安装前请审查源码。不要把它安装到应用程序目录，也不要同时从用户配置目录和 `--plugin-dir` 启用它。
 
-The pattern check that skips memory lines resembling a password, token, key, PIN, or card number is not a security
-boundary. See `bots/PRIVACY.md`.
+用于跳过类似密码、Token、密钥、PIN 或卡号的记忆行的模式检查不是安全边界。详见 `bots/PRIVACY.md`。
 
-## Reporting a vulnerability
+## 报告漏洞
 
-Report vulnerabilities privately with a GitHub Security Advisory on this repository. Please do not file a public issue
-for a problem that is still unfixed. We will acknowledge a report within 7 days.
+请通过本仓库的 GitHub Security Advisory 私下报告漏洞。对于尚未修复的问题，请不要提交公开 Issue。我们会在 7 天内确认收到报告。
 
-In the report, include the plugin version, the Rune version, and a minimal way to reproduce the issue. Do not include
-real session transcripts, memory files, or credentials.
+报告中请包含插件版本、Rune 版本，以及复现问题的最小步骤。不要包含真实的会话记录、记忆文件或凭据。

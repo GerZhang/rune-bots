@@ -49,10 +49,10 @@ async function run(process, script, env) {
   return [reason, ""];
 }
 
-// Unknown values are ignored, as in AgentFile.setPlatform.
+// macOS shares the POSIX behaviour. Unknown values are ignored, as in AgentFile.setPlatform.
 W.setPlatform = function setPlatform(value) {
-  if (value === "windows" || value === "linux") {
-    platform = value;
+  if (value === "windows" || value === "linux" || value === "macos") {
+    platform = value === "windows" ? "windows" : "linux";
   }
   AgentFile.setPlatform(value);
 };

@@ -1,25 +1,18 @@
-# Contributing
+# 参与贡献
 
-Bots is licensed under the MIT License in `LICENSE`. By submitting a contribution you agree that it may be distributed
-under that license, and that you have the rights needed to submit it.
+Bots 以 `LICENSE` 中的 MIT 许可证授权。提交贡献即表示你同意它可以在该许可证下分发，并且你拥有提交它所需的必要权利。
 
-## Changes
+## 改动要求
 
-- Keep the diff small.
-- Plugins are JS only (`init.js`, Psychoscript runtime); there is no `.luau` tree.
-- Add every user-facing string to both `bots/locales/en.json` and `bots/locales/es.json`.
-- There is no automated UI test. Load the plugin and look at the app.
-- After a change to the file or path backends, run `node dev/test-platform.js`. For a full dependency-free check run
-  `sh dev/check.sh` from the repository root; it runs those tests and verifies the POSIX markers in the plugin source
-  and the platform list in `bots/plugin.toml`. Pass a plugin folder as the first argument to check a different
-  checkout, e.g. `sh dev/check.sh path/to/bots`. On Windows, `dev/check.ps1` still loads the plugin in an isolated Rune
-  instance.
-- Do not commit credentials, session ids, real memory files, or personal absolute paths.
-- Do not edit `bots/assets/avatars/LICENSE` or the vendored MIT text in `bots/THIRD_PARTY_NOTICES.md`.
-- If you resync `bots/base_prompts.js`, update the commit hash in that file and in `bots/THIRD_PARTY_NOTICES.md` in
-  the same change. Record whether the prompt strings stayed unmodified.
+- 保持 diff 小而集中。
+- 插件仅使用 JavaScript（`init.js`，Psychoscript 运行时）；没有 `.luau` 目录树。
+- 将每个面向用户的字符串同时加入 `bots/locales/en.json`、`bots/locales/es.json` 和 `bots/locales/zh.json`。
+- 没有自动化的界面测试。请加载插件并实际查看应用。
+- 修改文件或路径后端后，运行 `node dev/test-platform.js`。完整且无依赖的检查请在仓库根目录运行 `sh dev/check.sh`；它会运行这些测试，并校验插件源码中的 POSIX 标记和 `bots/plugin.toml` 中的平台列表。传入第一个参数可检查另一个检出目录中的插件，例如 `sh dev/check.sh path/to/bots`。在 Windows 上，`dev/check.ps1` 还会在隔离的 Rune 实例中加载插件。
+- 不要提交凭据、会话 ID、真实记忆文件或个人绝对路径。
+- 不要修改 `bots/assets/avatars/LICENSE` 或 `bots/THIRD_PARTY_NOTICES.md` 中随附的 MIT 文本。
+- 如果重新同步 `bots/base_prompts.js`，请在同一改动中更新该文件以及 `bots/THIRD_PARTY_NOTICES.md` 中的提交哈希，并记录提示词字符串是否保持不变。
 
-## Reports
+## 报告问题
 
-Use the issue templates for bugs and features. Report vulnerabilities through GitHub Security Advisories, as described
-in `SECURITY.md`.
+Bug 和功能请求请使用 Issue 模板。漏洞请按照 `SECURITY.md` 所述通过 GitHub Security Advisory 报告。

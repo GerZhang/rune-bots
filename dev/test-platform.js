@@ -634,10 +634,17 @@ test("startup pins the platforms from the App platform", () => {
   }
 });
 
-test("manifest declares Windows and Linux only", () => {
+test("manifest declares Windows, Linux and macOS", () => {
   const toml = fs.readFileSync(PLUGIN_TOML, "utf8");
-  assert.ok(toml.includes('os = ["windows", "linux"]'), "plugin.toml must declare os = [\"windows\", \"linux\"]");
-  assert.ok(!toml.includes("macos"), "plugin.toml must not declare macOS");
+  assert.ok(toml.includes('os = ["windows", "linux", "macos"]'), "plugin.toml must declare os = [\"windows\", \"linux\", \"macos\"]");
+});
+
+test("setPlatform(\"macos\") selects the POSIX backend", async () => {
+  const { F } = freshPair();
+  const fake = new FakeProcess({}, { os: "Linux" });
+  F.setPlatform("macos");
+  assert.equal(await F.platform(fake), "linux");
+  assert.equal(fake.specs.length, 0); // the platform was pinned, so no probe runs
 });
 
 async function main() {

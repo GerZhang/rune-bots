@@ -279,10 +279,10 @@ F.remoteInfo = async function remoteInfo() {
 };
 
 
-// Unknown values are ignored: callers pass the host's platform string, which may be "macos" or "web".
+// macOS uses the POSIX backend. Unknown values (such as "web") are ignored: the probe below decides.
 F.setPlatform = function setPlatform(value) {
-  if (value === "windows" || value === "linux") {
-    platform = value;
+  if (value === "windows" || value === "linux" || value === "macos") {
+    platform = value === "windows" ? "windows" : "linux";
   }
 };
 
@@ -305,7 +305,7 @@ F.localPlatform = async function detectPlatform(process) {
 F.platform = async function platform(process) {
   if (remote != null) {
     const info = await F.remoteInfo();
-    return info != null && typeof info.platform === "string" ? info.platform : "linux";
+    return info != null && info.platform === "windows" ? "windows" : "linux";
   }
   return F.localPlatform(process);
 };
