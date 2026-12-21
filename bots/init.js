@@ -53,6 +53,7 @@ module.exports = plugin.defineWindow((ctx) => {
 		// No App service: the existing probe decides the backend. setPlatform below ignores undefined.
 		appService = null;
 	}
+	const pathExample = value === "windows" ? "C:\\Users\\you\\OpenCode Bots" : "/Users/you/OpenCode Bots";
 	AgentFile.setPlatform(value);
 	Workspace.setPlatform(value);
 	try {
@@ -335,6 +336,13 @@ module.exports = plugin.defineWindow((ctx) => {
 
 	async function openChat(bot) {
 		await connectBotServer(bot);
+		if (typeof bot.directory === "string" && Workspace.trim(bot.directory) !== "") {
+			try {
+				await Workspace.ensure(process, Workspace.trim(bot.directory));
+			} catch (e) {
+				// A missing folder must not stop the chat from opening; the reveal/move actions recreate it.
+			}
+		}
 		rememberBot(bot.id);
 		if (bot.sessionId != null) {
 			markBotOwner(bot, bot.sessionId);
@@ -455,7 +463,7 @@ module.exports = plugin.defineWindow((ctx) => {
 		changed.Fire();
 	}
 
-	// The parent folder from Settings, or %USERPROFILE%\OpenCode Bots the first time a bot needs one.
+	// The parent folder from Settings, or <home>/OpenCode Bots the first time a bot needs one.
 	// Returns [root, err].
 	async function botsRoot() {
 		// App is optional: resolve the shared platform before trim/isAbsolute below, which cannot yield.
@@ -479,7 +487,7 @@ module.exports = plugin.defineWindow((ctx) => {
 			setPref("botsRoot", root);
 		}
 		if (!Workspace.isAbsolute(root)) {
-			return [null, t("workspace.badRoot")];
+			return [null, t("workspace.badRoot", { example: pathExample })];
 		}
 		return [root, null];
 	}
@@ -491,7 +499,7 @@ module.exports = plugin.defineWindow((ctx) => {
 		// Same reason as botsRoot: trim/join/same run before the first async refresh when a root is already saved.
 		Workspace.setPlatform(await AgentFile.platform(process));
 		if (!Workspace.safeChild(agentId)) {
-			return [null, t("workspace.badRoot")];
+			return [null, t("workspace.badRoot", { example: pathExample })];
 		}
 		let directory = typeof existing === "string" ? Workspace.trim(existing) : "";
 		if (directory === "") {
@@ -1449,18 +1457,20 @@ module.exports = plugin.defineWindow((ctx) => {
 	}
 
 	async function setBotsRoot(path) {
+		const backend = await AgentFile.platform(process);
+		Workspace.setPlatform(backend);
 		const root = Workspace.trim(path);
 		if (root === "") {
 			setPref("botsRoot", undefined);
 			toast.Show({ title: t("toast.saved"), variant: "success" });
 			return true;
 		}
-		if (typeof AgentFile.isRemote === "function" && AgentFile.isRemote() && (await AgentFile.platform(process)) === "linux" && !root.startsWith("/")) {
-			fail(t("workspace.badRoot"));
+		if (typeof AgentFile.isRemote === "function" && AgentFile.isRemote() && backend === "linux" && !root.startsWith("/")) {
+			fail(t("workspace.badRoot", { example: pathExample }));
 			return false;
 		}
 		if (!Workspace.isAbsolute(root)) {
-			fail(t("workspace.badRoot"));
+			fail(t("workspace.badRoot", { example: pathExample }));
 			return false;
 		}
 		const err = await Workspace.ensure(process, root);
@@ -1475,32 +1485,69 @@ module.exports = plugin.defineWindow((ctx) => {
 
 	// Async: the host's folder picker is a Promise. Resolves to the picked path, or null.
 	async function pickDirectory() {
-		let workspace;
+		Workspace.setPlatform(await AgentFile.platform(process));
+		let workspace = null;
 		try {
 			workspace = ctx.GetService("Workspace");
 		} catch (e) {
-			fail(t("workspace.noPicker"));
+			workspace = null;
+		}
+		if (workspace != null && typeof workspace.PickDirectoryAsync === "function") {
+			let path = null;
+			let pickedOk = true;
+			try {
+				path = await workspace.PickDirectoryAsync({ title: t("workspace.pick") });
+			} catch (e) {
+				pickedOk = false;
+			}
+			if (pickedOk) {
+				return typeof path === "string" && Workspace.trim(path) !== "" ? Workspace.trim(path) : null;
+			}
+		}
+		const [fallback, err] = await AgentFile.pickDirectory(process, t("workspace.pick"));
+		if (err != null) {
+			fail(err);
 			return null;
 		}
-		if (workspace == null) {
-			fail(t("workspace.noPicker"));
-			return null;
+		return typeof fallback === "string" && Workspace.trim(fallback) !== "" ? Workspace.trim(fallback) : null;
+	}
+
+	// Makes sure a bot's folder exists before revealing it, then opens it in the system file manager.
+	async function revealFolder(bot) {
+		Workspace.setPlatform(await AgentFile.platform(process));
+		const folder = bot != null && typeof bot.directory === "string" ? Workspace.trim(bot.directory) : "";
+		if (folder === "") {
+			return;
 		}
-		if (typeof workspace.PickDirectoryAsync !== "function") {
-			fail(t("workspace.noPicker"));
-			return null;
+		const err = await Workspace.ensure(process, folder);
+		if (err != null) {
+			fail(err);
+			return;
 		}
-		let path = null;
-		let pickedOk = true;
 		try {
-			path = await workspace.PickDirectoryAsync({ title: t("workspace.pick") });
+			if (typeof system.Reveal !== "function") {
+				throw new Error("system reveal unavailable");
+			}
+			system.Reveal(folder);
 		} catch (e) {
-			pickedOk = false;
+			if (value !== "macos") {
+				fail(errorText(e));
+				return;
+			}
+			try {
+				const out = await process.RunAsync({ program: "open", args: ["-R", folder], timeout: 20 });
+				if (out == null || out.ok !== true) {
+					const reason = out != null && typeof out.error === "string" && out.error !== ""
+						? out.error
+						: out != null && typeof out.stderr === "string" && out.stderr !== ""
+							? out.stderr
+							: errorText(e);
+					fail(String(reason).slice(0, 200));
+				}
+			} catch (openErr) {
+				fail(errorText(openErr));
+			}
 		}
-		if (pickedOk && typeof path === "string" && Workspace.trim(path) !== "") {
-			return Workspace.trim(path);
-		}
-		return null;
 	}
 
 	async function runRoutine(bot, name, prompt) {
@@ -2087,8 +2134,10 @@ module.exports = plugin.defineWindow((ctx) => {
 		ContextSettings,
 		moveChat,
 		setBotsRoot,
+		workspaceExample: pathExample,
 		setRemoteBots,
 		pickDirectory,
+		revealFolder,
 		system,
 		runRoutine,
 		i18n,

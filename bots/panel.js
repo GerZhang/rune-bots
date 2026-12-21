@@ -1626,8 +1626,12 @@ function conversation(view, bot) {
         ui.button({
           text: deps.t("workspace.reveal"),
           variant: "ghost",
-          onPress: () => {
-            deps.system.Reveal(folder);
+          onPress: async () => {
+            if (typeof deps.revealFolder === "function") {
+              await deps.revealFolder(bot);
+            } else {
+              deps.system.Reveal(folder);
+            }
           },
         }),
       ),

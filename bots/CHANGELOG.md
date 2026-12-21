@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.10.2 - 2026-12-21
+
+- **macOS folder selection, bot-folder reveal and folder settings fixed.** The Settings folder picker no longer hides
+  on hosts without `Workspace.PickDirectoryAsync` and falls back to AppleScript `choose folder`. The bot panel's
+  folder action recreates a missing bot directory before revealing it and falls back to `open -R` on macOS. Bot chats
+  also ensure their working directory exists before opening. Folder examples and validation messages follow the host
+  platform instead of always showing Windows paths, and the reveal label is no longer Windows-specific.
+- **New bot action matches Rune's sidebar.** The empty Bots section now uses the native 13 pt / 440 type, 28 pt hover
+  row, 16 pt icon and section-head rhythm instead of a ghost button, and follows the host's faint text and hover
+  surface tokens.
+
 ## 0.10.1 - 2026-12-21
 
 - **Voice calls removed.** Removed the optional `call/` feature, its `bots_call` tool, the Call button/settings/menus and the

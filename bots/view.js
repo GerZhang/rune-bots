@@ -41,16 +41,8 @@ function compareValues(x, y) {
 }
 
 function folderPicker() {
-  let workspace;
-  try {
-    workspace = deps.ctx.GetService("Workspace");
-  } catch (e) {
-    return false;
-  }
-  if (workspace == null) {
-    return false;
-  }
-  return typeof workspace.PickDirectoryAsync === "function";
+  // Workspace.PickDirectoryAsync is used when present; init.js falls back to the macOS folder dialog.
+  return true;
 }
 
 // The order the sidebar and the fleet list read in: the main bot first, then the ones used most recently, then
@@ -231,6 +223,45 @@ function stillTile(bot, size, master) {
   return ui.frame({ key: bot.id, w: size + 4, h: size + 4, help: bot.name, label: bot.name }, children);
 }
 
+// The empty fleet's one action mirrors Rune's sidebar navigation rows: 28 pt tall, 8 pt padding, 13 pt / 440 type,
+// faint at rest and full strength under the pointer or keyboard focus.
+function newBotRow(dialog) {
+  const label = deps.t("sidebar.add");
+  return ui.row({
+    key: "add",
+    w: "full",
+    h: 28,
+    px: 8,
+    gap: 8,
+    align: "center",
+    radius: 6,
+    role: "button",
+    focusable: true,
+    label,
+    hover: "surface-hover",
+    press: "surface-press",
+    hoverGroup: true,
+    onPress: () => {
+      dialog.Open("new");
+    },
+  }, [
+    ui.icon("plus", { key: "icon", size: 16, color: "text-faint", hoverGroupColor: "text-strong" }),
+    ui.text(label, {
+      key: "label",
+      size: 13,
+      weight: 440,
+      lineHeight: 16,
+      color: "text-faint",
+      hoverGroupColor: "text-strong",
+      grow: 1,
+      shrink: true,
+      minW: 0,
+      noWrap: true,
+      fadeOut: true,
+    }),
+  ]);
+}
+
 function sidebar(view, _props) {
   deps.animVersion();
   deps.changed.Version();
@@ -251,17 +282,6 @@ function sidebar(view, _props) {
   for (const bot of list) {
     const master = deps.isMain(bot) || (fallbackMain !== null && bot.id === fallbackMain);
     tiles.push(botTile(view, bot, size, order, master));
-  }
-  if (list.length === 0) {
-    tiles.push(ui.button({
-      key: "add",
-      icon: "plus",
-      text: deps.t("sidebar.add"),
-      variant: "ghost",
-      onPress: () => {
-        dialog.Open("new");
-      },
-    }));
   }
   // The eyes follow the pointer across the whole bots section, not only on a tile: one grid behind everything,
   // pinned to the section (it takes no room of its own), so the spaces around and between the bots count too.
@@ -289,13 +309,26 @@ function sidebar(view, _props) {
   }
   const layout = LAYOUTS.includes(prefs.sidebarLayout) ? prefs.sidebarLayout : DEFAULT_LAYOUT;
   const body = list.length === 0
-    ? [ui.row({ key: "strip", w: "full", gap: 4, px: 6, pt: 2, align: "center" }, tiles)]
+    ? [ui.col({ key: "empty", w: "full", pt: 3 }, [newBotRow(dialog)])]
     : layoutBody(view, list, layout, size, gap, order, fallbackMain);
   return ui.col({ key: "bots", w: "full", gap: 0 }, [
     bandRows.length > 0
       ? ui.col({ key: "band", pin: { left: 0, right: 0, top: 0, bottom: 0 } }, bandRows)
       : ui.box({ key: "band", w: 0, h: 0 }),
-    ui.text(deps.t("sidebar.title"), { key: "title", size: 11, weight: "semibold", color: "text-weaker", px: 10, pt: 4 }),
+    // Matches Rune's sidebar section heads and navigation actions (13 pt / 440, 28 pt rows, 8 pt row padding).
+    ui.row({ key: "title-row", w: "full", h: 28, pl: 8, gap: 4, align: "center" }, [
+      ui.text(deps.t("sidebar.title"), {
+        key: "title",
+        size: 13,
+        weight: 440,
+        lineHeight: 16,
+        color: "text-faint",
+        shrink: true,
+        minW: 0,
+        noWrap: true,
+        fadeOut: true,
+      }),
+    ]),
     ...body,
   ]);
 }
@@ -1121,7 +1154,7 @@ function settings(view, _props) {
     ui.settingsList({ title: deps.t("settings.bots") }, botRows),
     ui.settingsList({ title: deps.t("workspace.title") }, [
       ui.settingsRow({ id: "root", title: deps.t("workspace.title"), description: deps.t("workspace.description") }, ui.col({ gap: 8, w: 320 }, [
-        ui.field({ key: "botsRoot", editor: rootEditor, w: "full", placeholder: deps.t("workspace.placeholder"), onSubmit: saveRoot }),
+        ui.field({ key: "botsRoot", editor: rootEditor, w: "full", placeholder: deps.t("workspace.placeholder", { example: deps.workspaceExample }), onSubmit: saveRoot }),
         ui.row({ gap: 6, justify: "end" }, rootButtons),
       ])),
     ]),

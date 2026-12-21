@@ -337,6 +337,50 @@ test("pickFiles uses the host picker when provided", async () => {
   F.setPicker(null);
 });
 
+test("pickDirectory falls back to the macOS folder dialog", async () => {
+  const F = freshAgentFile();
+  F.setPlatform("macos");
+  const fake = new FakeProcess({ osascript: { ok: true, stdout: "/Users/tester/OpenCode Bots/\n" } });
+  const [dir, err] = await F.pickDirectory(fake, "Choose bots folder");
+  assert.equal(err, undefined);
+  assert.equal(dir, "/Users/tester/OpenCode Bots/");
+  assert.equal(fake.specs[0].program, "osascript");
+  assert.ok(fake.specs[0].args[1].includes("choose folder with prompt \"Choose bots folder\""));
+});
+
+test("pickDirectory treats the macOS dialog cancel as no selection", async () => {
+  const F = freshAgentFile();
+  F.setPlatform("macos");
+  const fake = new FakeProcess({ osascript: { ok: false, stderr: "execution error: User canceled. (-128)" } });
+  assert.deepEqual(await F.pickDirectory(fake, "Choose"), [null, undefined]);
+});
+
+test("pickSaveFile uses the macOS save dialog with the default name", async () => {
+  const F = freshAgentFile();
+  F.setPlatform("macos");
+  const fake = new FakeProcess({ osascript: { ok: true, stdout: "/Users/tester/alpha.bot.json\n" } });
+  const [dest, err] = await F.pickSaveFile(fake, "alpha.bot.json", "Export bot");
+  assert.equal(err, undefined);
+  assert.equal(dest, "/Users/tester/alpha.bot.json");
+  assert.equal(fake.specs[0].program, "osascript");
+  const script = fake.specs[0].args[1];
+  assert.ok(script.includes('choose file name with prompt "Export bot" default name "alpha.bot.json"'));
+});
+
+test("pickFiles macOS fallback honors single-file selection", async () => {
+  const F = freshAgentFile();
+  F.setPlatform("macos");
+  F.setPicker(null);
+  const fake = new FakeProcess({ osascript: { ok: true, stdout: "/Users/tester/template.json\n" } });
+  const [paths, err] = await F.pickFiles(fake, { title: "Import", multi: false });
+  assert.equal(err, undefined);
+  assert.deepEqual(paths, ["/Users/tester/template.json"]);
+  const script = fake.specs[0].args[1];
+  assert.ok(script.includes("choose file with prompt \"Import\""));
+  assert.ok(script.includes("if class of picked is list then"));
+  assert.equal(script.includes("multiple selections allowed"), false);
+});
+
 test("the POSIX display fallback is never passed as CONFIG_DIR", async () => {
   const F = freshAgentFile();
   F.setPlatform("linux");

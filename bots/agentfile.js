@@ -648,7 +648,7 @@ function appleScriptString(text) {
 
 async function runAppleScript(process, script) {
   try {
-    const out = await process.RunAsync({ program: "osascript", args: ["-e", script], timeout: 120 });
+    const out = await process.RunAsync({ program: "osascript", args: ["-e", script], timeout: 600 });
     if (out != null && out.ok === true) {
       return [String(out.stdout ?? ""), undefined];
     }
@@ -710,12 +710,18 @@ F.pickFiles = async function pickFiles(process, opts) {
     }
   }
   const title = (opts && opts.title) || "Select files";
+  const multiple = !(opts && opts.multi === false);
   const script = [
-    "set picked to choose file with prompt " + appleScriptString(title) + " with multiple selections allowed",
+    "set picked to choose file with prompt " + appleScriptString(title)
+      + (multiple ? " with multiple selections allowed" : ""),
     'set out to ""',
+    "if class of picked is list then",
     "repeat with f in picked",
     'set out to out & POSIX path of f & linefeed',
     "end repeat",
+    "else",
+    "set out to POSIX path of picked",
+    "end if",
     "return out",
   ].join("\n");
   const [text, err] = await runAppleScript(process, script);
@@ -733,6 +739,26 @@ F.pickFiles = async function pickFiles(process, opts) {
     .map((p) => p.trim())
     .filter((p) => p !== "");
   return [opts && opts.multi === false ? list.slice(0, 1) : list, undefined];
+};
+
+F.pickDirectory = async function pickDirectory(process, title) {
+  const isWindows = (await F.localPlatform(process)) === "windows";
+  if (isWindows) {
+    return [null, "Folder picker is not available on this host."];
+  }
+  const script = [
+    "set f to choose folder with prompt " + appleScriptString(title || "Choose folder"),
+    "return POSIX path of f",
+  ].join("\n");
+  const [text, err] = await runAppleScript(process, script);
+  if (err != null) {
+    if (isAppleScriptCancel(err)) {
+      return [null, undefined];
+    }
+    return [null, /ENOENT|not found|no such file/i.test(err) ? "Folder picker is not available on this platform." : err];
+  }
+  const path = Model.trim(text);
+  return [path !== "" ? path : null, undefined];
 };
 
 F.pickSaveFile = async function pickSaveFile(process, defaultName, title) {
