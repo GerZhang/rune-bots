@@ -13,7 +13,7 @@
 
 </div>
 
-> 本仓库是 [anak1n-twelf/rune-bots](https://github.com/anak1n-twelf/rune-bots) 的汉化分支：插件界面、通话页面和主要文档已翻译为简体中文，并在 `plugin.toml` 中补充了 macOS 平台声明（复用 Linux 的 POSIX 后端），方便在 macOS 的 Rune 上安装使用。
+> 本仓库是 [anak1n-twelf/rune-bots](https://github.com/anak1n-twelf/rune-bots) 的汉化分支：插件界面和主要文档已翻译为简体中文，并在 `plugin.toml` 中补充了 macOS 平台声明（复用 Linux 的 POSIX 后端），移除了语音通话功能，方便在 macOS 的 Rune 上安装使用。
 
 ![Rune Bots](bots/docs/images/hero.jpg)
 
@@ -67,16 +67,6 @@ Bots 将 OpenCode 智能体变成持久的队友。每个机器人仍然是一�
 ![头像](bots/docs/images/avatars.png)
 
 头像由 **Open Bot Avatar v0.5.2**（MIT）原生渲染：猫、幽灵、书、大脑、火箭、星星、云、盾牌、兔子、相机、调色板、女巫帽、游戏手柄、杠铃、马克杯、灯泡、聊天气泡、嫩芽、洒水壶、公牛、蛋、放大镜和画笔。每种都有空闲、思考、工作、等待、阻塞和完成状态，支持实心、玻璃、金属、扁平和毛绒材质；窗口失去焦点时动画会暂停。
-
-### 实时语音通话
-
-Bots 可以通过 **Fish Audio**、**OpenAI**（Realtime 与 GPT-Live）、**ElevenLabs Agents** 或 **Grok / xAI** 进行实时语音通话，并可选择通过 `think_with_opencode` 委托给机器人真实的 OpenCode 会话（使用工具、技能和记忆）。可以从绿色电话按钮、命令面板，或让机器人调用 `bots_call` 开始通话。
-
-- **通话打开位置：** 设置 › 机器人 › 通话 › **通话打开位置**：手机大小的 **窗口**（默认，始终置顶，在 Rune 上方居中打开，可拖动到任意位置）、**机器人面板** 或 **系统浏览器**。**手机外框** 可围绕窗口绘制 iPhone 14 Pro、Pixel 6 Pro、Galaxy S8 或 iPhone 8（来自 [Devices.css](https://github.com/picturepan2/devices.css)，MIT）。
-- **设置指南：** [`call/AGENT_SETUP_GUIDE.md`](bots/call/AGENT_SETUP_GUIDE.md)（[Español](bots/call/AGENT_SETUP_GUIDE.es.md)）
-- **Fish Audio 分步指南：** [`call/GUIDE.md`](bots/call/GUIDE.md)（[Español](bots/call/GUIA.md)）· **独立说明：** [`call/README.md`](bots/call/README.md)
-- **所有服务商都无需隧道：** 四种服务商都在页面内将 `think_with_opencode` 作为 **客户端工具** 运行，通过通话自身的实时通道通信。服务商向页面提问，页面转发给本机回环服务器，因此通话只需要服务商密钥：不需要公网 URL，也不需要暴露端口。
-- **语音通话要求：** Node.js 20+（如需用 `node:sqlite` 发现机器人，建议 22+）。
 
 ## 安装
 

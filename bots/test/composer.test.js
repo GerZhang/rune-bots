@@ -23,19 +23,6 @@ describe("badgeName", () => {
 	});
 });
 
-describe("routeSessionId", () => {
-	test("reads the session id on a session route", () => {
-		assert.equal(Model.routeSessionId({ kind: "session", sessionId: "ses_1" }), "ses_1");
-	});
-
-	test("ignores other routes and empty routes", () => {
-		assert.equal(Model.routeSessionId({ kind: "settings", sessionId: "ses_1" }), null);
-		assert.equal(Model.routeSessionId({ kind: "home" }), null);
-		assert.equal(Model.routeSessionId({ kind: "session", sessionId: "" }), null);
-		assert.equal(Model.routeSessionId(null), null);
-	});
-});
-
 describe("botForSession", () => {
 	const bots = {
 		a: { id: "a", sessionId: "ses_a" },

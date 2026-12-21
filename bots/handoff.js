@@ -300,12 +300,7 @@ function lastUserTexts(messages, Model, max = 3) {
 		if (typeof text !== "string" || text.trim() === "") {
 			continue;
 		}
-		if (
-			text.startsWith("[Message from bot") ||
-			text.startsWith("[Reply from bot") ||
-			text.startsWith("[Routine") ||
-			text.startsWith("[Call request]")
-		) {
+		if (text.startsWith("[Message from bot") || text.startsWith("[Reply from bot") || text.startsWith("[Routine")) {
 			continue;
 		}
 		texts.push(text);

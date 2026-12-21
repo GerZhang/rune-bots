@@ -134,24 +134,6 @@ ventana pierde el foco.
 - **Open work** (`topics/open-work.md`) y **Handoff** (`topics/handoff.md`) permiten empezar una nueva conversación sin
   perder tareas pendientes ni contexto, manteniendo la memoria intacta.
 
-## Llamadas de voz
-
-Los bots pueden mantener llamadas de voz en tiempo real mediante **Fish Audio**, **OpenAI** (Realtime y GPT-Live),
-**ElevenLabs Agents** o **Grok / xAI**, con delegación opcional (`think_with_opencode`) a la sesión real del bot en
-OpenCode. Inicia una llamada desde el icono verde de teléfono, la paleta de comandos o pidiéndoselo al bot (`bots_call`).
-Las cuatro vías son **sin túnel**: el proveedor ejecuta `think_with_opencode` como **Client Tool** en la página, sobre
-el canal en tiempo real; la página llama al servidor local y la respuesta vuelve por el mismo canal. Así una llamada
-solo necesita la clave del proveedor: ni URL pública ni puerto expuesto.
-
-**Dónde se abren las llamadas:** Ajustes › Bots › Llamadas › **Abrir las llamadas en**: una **Ventana** del tamaño de un
-teléfono (por defecto, siempre encima, centrada sobre Rune; se puede arrastrar), el **Panel del bot** o el **Navegador
-del sistema**. **Marco de teléfono** dibuja un iPhone 14 Pro, Pixel 6 Pro, Galaxy S8 o iPhone 8 alrededor de la
-ventana, con [Devices.css](https://github.com/picturepan2/devices.css) (MIT).
-
-- **Guía de configuración para agentes de OpenCode y usuarios:** [`call/AGENT_SETUP_GUIDE.es.md`](call/AGENT_SETUP_GUIDE.es.md) ([English](call/AGENT_SETUP_GUIDE.md))
-- **Guía paso a paso para Fish Audio:** [`call/GUIA.md`](call/GUIA.md) ([English](call/GUIDE.md)) · **Notas standalone:** [`call/README.md`](call/README.md)
-- **Requisito para llamadas de voz:** Node.js 20+ (se recomienda 22+ para descubrimiento de bots con `node:sqlite`).
-
 ## Compatibilidad
 
 - **Solo JavaScript.** Rune cambió su runtime de plugins de Luau a JavaScript (Psychoscript, CommonJS) en

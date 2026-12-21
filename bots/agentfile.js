@@ -178,6 +178,13 @@ F.setHttp = function setHttp(http) {
   httpService = http && typeof http.FetchAsync === "function" ? http : null;
 };
 
+// The host's native file picker (Workspace.PickFileAsync, no privileged capability). Falls back to
+// the platform dialog below when a host does not expose it.
+let picker = null;
+F.setPicker = function setPicker(value) {
+  picker = value && typeof value.pickFiles === "function" ? value : null;
+};
+
 F.setRemote = function setRemote(cfg) {
   const url = cfg && typeof cfg.url === "string" ? cfg.url.replace(/\/+$/, "") : "";
   remote = url !== "" ? { url, token: typeof cfg.token === "string" ? cfg.token : "" } : null;
@@ -415,7 +422,7 @@ F.memoryDir = function memoryDir(_process, agentId) {
 
 // Writes MEMORY.md for every bot, and the agent file for bots the plugin owns.
 // Returns the error text, or undefined when everything was written.
-F.write = async function write(process, bot, main, options) {
+F.write = async function write(process, bot, main) {
   if (!validAgentId(bot.agentId)) {
     return "invalid agent id";
   }
@@ -430,7 +437,7 @@ F.write = async function write(process, bot, main, options) {
       return err;
     }
     if (bot.owned === true) {
-      const text = Model.agentMarkdown(bot, F.memoryDir(process, bot.agentId), main, options);
+      const text = Model.agentMarkdown(bot, F.memoryDir(process, bot.agentId), main);
       if (Utf8.byteLength(text) > 512000) {
         return "agent prompt is too large";
       }
@@ -454,7 +461,7 @@ F.write = async function write(process, bot, main, options) {
     return err;
   }
   if (bot.owned === true) {
-    const text = Model.agentMarkdown(bot, F.memoryDir(process, bot.agentId), main, options);
+    const text = Model.agentMarkdown(bot, F.memoryDir(process, bot.agentId), main);
     if (Utf8.byteLength(text) > 512000) {
       return "agent prompt is too large";
     }
@@ -618,6 +625,44 @@ const WIN_READ_FILE = "$ErrorActionPreference = 'Stop'; "
   + "if ($fi.Length -gt 2097152) { throw 'template file too large (max 2 MB)' }; "
   + "[Console]::Out.Write([IO.File]::ReadAllText($env:TARGET_FILE, [Text.UTF8Encoding]::new($false)))";
 
+const POSIX_WRITE_FILE = "set -eu; base64 -d > \"$TARGET_FILE\"";
+const POSIX_READ_FILE = "set -eu; f=$TARGET_FILE; s=$(wc -c < \"$f\" | tr -d ' '); "
+  + "if [ \"$s\" -gt 2097152 ]; then echo 'template file too large (max 2 MB)' >&2; exit 1; fi; "
+  + "cat \"$f\"";
+const POSIX_LIST_KNOWLEDGE = POSIX_GUARD
+  + "k=$bots/$id/knowledge; "
+  + "if [ -d \"$k\" ]; then "
+  + "for f in \"$k\"/*; do "
+  + "[ -f \"$f\" ] || continue; "
+  + "n=${f##*/}; "
+  + "[ \"$n\" = 'index.md' ] && continue; "
+  + "case \"$n\" in .*|*[!A-Za-z0-9_.-]*) continue ;; esac; "
+  + "s=$(wc -c < \"$f\" | tr -d ' '); "
+  + "[ \"$s\" -le 524288 ] || continue; "
+  + "printf '%s\\t%s\\n' \"$n\" \"$s\"; "
+  + "done; fi";
+
+function appleScriptString(text) {
+  return '"' + String(text).replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\r/g, "\\r").replace(/\n/g, "\\n") + '"';
+}
+
+async function runAppleScript(process, script) {
+  try {
+    const out = await process.RunAsync({ program: "osascript", args: ["-e", script], timeout: 120 });
+    if (out != null && out.ok === true) {
+      return [String(out.stdout ?? ""), undefined];
+    }
+    const reason = out == null ? "osascript failed" : (out.error || out.stderr || "osascript failed");
+    return ["", String(reason).slice(0, 200)];
+  } catch (e) {
+    return ["", e != null && e.message != null ? String(e.message) : String(e)];
+  }
+}
+
+function isAppleScriptCancel(reason) {
+  return /user cancel|\(-128\)/i.test(String(reason || ""));
+}
+
 async function baseEnv(process, extra) {
   await F.home(process);
   const isWindows = (await F.platform(process)) === "windows";
@@ -633,40 +678,88 @@ async function baseEnv(process, extra) {
 }
 
 F.pickFiles = async function pickFiles(process, opts) {
+  if (picker != null) {
+    try {
+      const list = await picker.pickFiles(opts || {});
+      if (!Array.isArray(list)) {
+        return [[], undefined];
+      }
+      return [list.filter((p) => typeof p === "string" && p !== ""), undefined];
+    } catch (e) {
+      return [[], e != null && e.message != null ? String(e.message) : String(e)];
+    }
+  }
   const isWindows = (await F.localPlatform(process)) === "windows";
-  if (!isWindows) {
-    return [[], "File picker is currently supported on Windows; paste a note or template instead."];
+  if (isWindows) {
+    const title = (opts && opts.title) || "Select files";
+    const filter = (opts && opts.filter) || "Documents (*.md;*.txt;*.json;*.yaml;*.yml;*.csv;*.toml)|*.md;*.txt;*.json;*.yaml;*.yml;*.csv;*.toml|All files (*.*)|*.*";
+    const multi = opts && opts.multi === false ? "0" : "1";
+    const [err, text] = await run(process, WIN_PICK_FILES, { PICK_TITLE: title, PICK_FILTER: filter, PICK_MULTI: multi });
+    if (err != null) {
+      return [[], err];
+    }
+    if (!text || text.trim() === "") {
+      return [[], undefined];
+    }
+    try {
+      const parsed = JSON.parse(text);
+      const list = Array.isArray(parsed) ? parsed : typeof parsed === "string" ? [parsed] : [];
+      return [list, undefined];
+    } catch (e) {
+      return [[], "Could not parse selected files"];
+    }
   }
   const title = (opts && opts.title) || "Select files";
-  const filter = (opts && opts.filter) || "Documents (*.md;*.txt;*.json;*.yaml;*.yml;*.csv;*.toml)|*.md;*.txt;*.json;*.yaml;*.yml;*.csv;*.toml|All files (*.*)|*.*";
-  const multi = opts && opts.multi === false ? "0" : "1";
-  const [err, text] = await run(process, WIN_PICK_FILES, { PICK_TITLE: title, PICK_FILTER: filter, PICK_MULTI: multi });
+  const script = [
+    "set picked to choose file with prompt " + appleScriptString(title) + " with multiple selections allowed",
+    'set out to ""',
+    "repeat with f in picked",
+    'set out to out & POSIX path of f & linefeed',
+    "end repeat",
+    "return out",
+  ].join("\n");
+  const [text, err] = await runAppleScript(process, script);
   if (err != null) {
+    if (isAppleScriptCancel(err)) {
+      return [[], undefined];
+    }
+    if (/ENOENT|not found|no such file/i.test(err)) {
+      return [[], "File picker is currently supported on Windows and macOS; paste a note or template instead."];
+    }
     return [[], err];
   }
-  if (!text || text.trim() === "") {
-    return [[], undefined];
-  }
-  try {
-    const parsed = JSON.parse(text);
-    const list = Array.isArray(parsed) ? parsed : typeof parsed === "string" ? [parsed] : [];
-    return [list, undefined];
-  } catch (e) {
-    return [[], "Could not parse selected files"];
-  }
+  const list = String(text || "")
+    .split(/\r?\n/)
+    .map((p) => p.trim())
+    .filter((p) => p !== "");
+  return [opts && opts.multi === false ? list.slice(0, 1) : list, undefined];
 };
 
 F.pickSaveFile = async function pickSaveFile(process, defaultName, title) {
   const isWindows = (await F.localPlatform(process)) === "windows";
-  if (!isWindows) {
-    return ["", "Save dialog is currently supported on Windows."];
+  if (isWindows) {
+    const [err, text] = await run(process, WIN_SAVE_FILE, {
+      PICK_TITLE: title || "Export bot template",
+      PICK_FILTER: "Rune Bot Template (*.bot.json)|*.bot.json|JSON (*.json)|*.json",
+      PICK_DEFAULT: defaultName || "bot.bot.json",
+    });
+    if (err != null) {
+      return ["", err];
+    }
+    return [Model.trim(text), undefined];
   }
-  const [err, text] = await run(process, WIN_SAVE_FILE, {
-    PICK_TITLE: title || "Export bot template",
-    PICK_FILTER: "Rune Bot Template (*.bot.json)|*.bot.json|JSON (*.json)|*.json",
-    PICK_DEFAULT: defaultName || "bot.bot.json",
-  });
+  const script = [
+    "set f to choose file name with prompt " + appleScriptString(title || "Export bot template") + " default name " + appleScriptString(defaultName || "bot.bot.json"),
+    "return POSIX path of f",
+  ].join("\n");
+  const [text, err] = await runAppleScript(process, script);
   if (err != null) {
+    if (isAppleScriptCancel(err)) {
+      return ["", undefined];
+    }
+    if (/ENOENT|not found|no such file/i.test(err)) {
+      return ["", "Save dialog is currently supported on Windows and macOS."];
+    }
     return ["", err];
   }
   return [Model.trim(text), undefined];
@@ -730,7 +823,35 @@ F.importKnowledgeFiles = async function importKnowledgeFiles(process, agentId, f
   }
   const isWindows = (await F.localPlatform(process)) === "windows";
   if (!isWindows) {
-    return [[], "File import requires Windows"];
+    const docs = [];
+    for (const p of filePaths ?? []) {
+      const fname = Model.knowledgeFileName(p);
+      if (fname === "") {
+        continue;
+      }
+      const [text, readErr] = await F.readTextFile(process, p);
+      if (readErr != null) {
+        return [[], readErr];
+      }
+      if (Utf8.byteLength(text) > 524288) {
+        return [[], "file too large (max 512 KB): " + fname];
+      }
+      docs.push({ name: fname, content: text });
+    }
+    if (docs.length === 0) {
+      return [[], undefined];
+    }
+    const writeErr = await F.writeKnowledgeDocs(process, agentId, docs, []);
+    if (writeErr != null) {
+      return [[], writeErr];
+    }
+    const now = Date.now();
+    return [docs.map((d) => ({
+      name: d.name,
+      size: Utf8.byteLength(d.content),
+      summary: Model.knowledgeSummary(d.content),
+      addedAt: now,
+    })), undefined];
   }
   const pairs = [];
   for (const p of filePaths ?? []) {
@@ -793,9 +914,30 @@ F.readKnowledgePack = async function readKnowledgePack(process, agentId) {
     }
     return [json != null && Array.isArray(json.docs) ? json.docs : [], undefined];
   }
-  const isWindows = (await F.localPlatform(process)) === "windows";
+  const [env, isWindows, envErr] = await baseEnv(process, { BOT_ID: agentId });
+  if (envErr != null) {
+    return [[], envErr];
+  }
   if (!isWindows) {
-    return [[], undefined];
+    const [err, text] = await run(process, POSIX_LIST_KNOWLEDGE, env);
+    if (err != null) {
+      return [[], err];
+    }
+    const docs = [];
+    for (const line of String(text || "").split(/\r?\n/)) {
+      const tab = line.indexOf("\t");
+      if (tab <= 0) {
+        continue;
+      }
+      const name = line.slice(0, tab);
+      const size = Number(line.slice(tab + 1));
+      const [content, readErr] = await F.readTextFile(process, F.memoryDir(process, agentId) + "/knowledge/" + name);
+      if (readErr != null) {
+        return [[], readErr];
+      }
+      docs.push({ name: name, size: Number.isFinite(size) ? size : Utf8.byteLength(content), content: content });
+    }
+    return [docs, undefined];
   }
   const [err, text] = await run(process, WIN_READ_KNOWLEDGE, { BOT_ID: agentId });
   if (err != null || !text || text.trim() === "") {
@@ -847,10 +989,7 @@ F.writeTextFile = async function writeTextFile(process, filePath, content) {
     return "invalid file path";
   }
   const isWindows = (await F.localPlatform(process)) === "windows";
-  if (!isWindows) {
-    return "File export requires Windows";
-  }
-  const [err] = await runStdin(process, WIN_WRITE_FILE, { TARGET_FILE: filePath }, Model.base64(content));
+  const [err] = await runStdin(process, isWindows ? WIN_WRITE_FILE : POSIX_WRITE_FILE, { TARGET_FILE: filePath }, Model.base64(content));
   return err;
 };
 
@@ -859,10 +998,7 @@ F.readTextFile = async function readTextFile(process, filePath) {
     return ["", "invalid file path"];
   }
   const isWindows = (await F.localPlatform(process)) === "windows";
-  if (!isWindows) {
-    return ["", "File import requires Windows"];
-  }
-  const [err, text] = await run(process, WIN_READ_FILE, { TARGET_FILE: filePath });
+  const [err, text] = await run(process, isWindows ? WIN_READ_FILE : POSIX_READ_FILE, { TARGET_FILE: filePath });
   return [text ?? "", err];
 };
 

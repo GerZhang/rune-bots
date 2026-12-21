@@ -149,17 +149,6 @@ M.badgeName = function badgeName(name) {
   return text.slice(0, M.BADGE_MAX - 1).trimEnd() + "…";
 };
 
-// App.Route() (contract 1.22): only the "session" route names a current session.
-M.routeSessionId = function routeSessionId(route) {
-  if (!isTable(route)) {
-    return null;
-  }
-  if (typeof route.kind === "string" && route.kind !== "session") {
-    return null;
-  }
-  return typeof route.sessionId === "string" && route.sessionId !== "" ? route.sessionId : null;
-};
-
 // The bot whose persistent chat is the given session id, or null.
 M.botForSession = function botForSession(bots, sessionId) {
   if (typeof sessionId !== "string" || sessionId === "" || bots == null) {
@@ -898,7 +887,7 @@ M.agentFrontmatter = function agentFrontmatter(bot, memoryDir) {
 
 // The bot's own instructions: Behavior, then memory and team rules. It is appended after the
 // inherited provider prompt for bots with a base, or is the whole prompt for legacy bots.
-M.agentBody = function agentBody(bot, memoryDir, main, options) {
+M.agentBody = function agentBody(bot, memoryDir, main) {
   const sep = memoryDir.includes("\\") ? "\\" : "/";
   const lines = [];
   lines.push(M.trim(bot.instructions ?? ""));
@@ -964,11 +953,6 @@ M.agentBody = function agentBody(bot, memoryDir, main, options) {
   if (main) {
     lines.push("You are the main bot: you coordinate the others. bots_get reads another bot's settings and memories, bots_update changes its name, description, instructions, model, permission (ask or readonly), skills or memories, and bots_create makes a new bot. Tell the user what you changed and why, and ask before large changes such as rewriting another bot's instructions.");
   }
-  if (options != null && options.call === true) {
-    lines.push("");
-    lines.push("## Voice calls");
-    lines.push("You can hold real-time voice calls with the user using the `bots_call` tool (registered under the `rune` MCP tools; search for `bots_call` if it is not shown directly). When the user asks to call or talk by voice, run `bots_call` (with `autocall: true` when they asked to start the call) and open the returned URL in this session's browser pane. Never claim you cannot call.");
-  }
   lines.push("");
   return lines.join("\n");
 };
@@ -983,7 +967,7 @@ const PLAN_MODE = [
 // OpenCode's provider prompt, chosen by model exactly as SystemPrompt.provider does. A custom
 // agent with its own prompt replaces it, so a bot that inherits Build/Plan carries this text first.
 // Returns null when the model matches no known family, instead of falling back to the generic
-// coding prompt: those bots are companions (conversation, voice, coordination), and agentBody
+// coding prompt: those bots are companions (conversation, coordination), and agentBody
 // below already gives them their memory, team and voice rules. bot.base alone cannot make that
 // distinction, because owned bots are normalized to "build" on load (see init.js).
 function providerPrompt(bot) {
@@ -1043,9 +1027,9 @@ M.companionBase = function companionBase(bot) {
 // A bot whose model matches a vendored family keeps that coding prompt (Build, or Plan in plan
 // mode); a companion bot on any other model gets the short companion base instead of the generic
 // fallback prompt, followed by the same generated rules.
-M.agentMarkdown = function agentMarkdown(bot, memoryDir, main, options) {
+M.agentMarkdown = function agentMarkdown(bot, memoryDir, main) {
   const front = M.agentFrontmatter(bot, memoryDir);
-  const body = M.agentBody(bot, memoryDir, main, options);
+  const body = M.agentBody(bot, memoryDir, main);
   const base = providerPrompt(bot) ?? M.companionBase(bot);
   if (bot.base === "plan") {
     return front + "\n" + base + "\n\n" + PLAN_MODE + "\n\n" + body;

@@ -18,8 +18,5 @@ jobs:
           node-version: "22"
       - name: Platform and manifest check
         run: sh dev/check.sh
-      - name: Voice calls unit tests
-        run: node --test bots/call/test/*.test.mjs
-
       - name: Remote companion tests
         run: node --test bots/remote-server/companion.test.mjs

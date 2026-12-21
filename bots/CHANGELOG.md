@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.10.1 - 2026-12-21
+
+- **Voice calls removed.** Removed the optional `call/` feature, its `bots_call` tool, the Call button/settings/menus and the
+  `[Call request]`/`[Call note]` handling. The plugin no longer declares the `embeds` or `windows` capabilities; it keeps
+  `process`, `network`, `server-write` and `servers` for bot files, remote mode and OpenCode API calls.
+- **macOS file dialogs and template/knowledge I/O.** Knowledge file upload, template import/export and reading knowledge
+  documents now work on macOS: open dialogs use the host's `Workspace.PickFileAsync` (with an `osascript` fallback), save
+  dialogs use AppleScript `choose file name`, and local file reads/writes and knowledge listing run through POSIX `sh`.
+
 ## 0.10.0 - 2026-12-19
 
 ### Call windows

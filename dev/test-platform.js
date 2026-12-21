@@ -293,6 +293,50 @@ function makeBot(overrides = {}) {
   };
 }
 
+test("macOS uses the POSIX backend for knowledge files and template text I/O", async () => {
+  const F = freshAgentFile();
+  F.setPlatform("macos");
+  const sb = sandbox();
+  await withEnv({ XDG_CONFIG_HOME: sb.config, HOME: sb.config }, async () => {
+    const fake = new FakeProcess();
+    const out = path.join(sb.root, "export.bot.json");
+    assert.equal(await F.writeTextFile(fake, out, '{"ok":true}'), undefined);
+    const [text, readErr] = await F.readTextFile(fake, out);
+    assert.equal(readErr, undefined);
+    assert.equal(text, '{"ok":true}');
+
+    const source = path.join(sb.root, "guide.md");
+    fs.writeFileSync(source, "# Guide\nbody", "utf8");
+    const [added, importErr] = await F.importKnowledgeFiles(fake, "alpha", [source]);
+    assert.equal(importErr, undefined);
+    assert.equal(added.length, 1);
+    assert.equal(added[0].name, "guide.md");
+    const [docs, packErr] = await F.readKnowledgePack(fake, "alpha");
+    assert.equal(packErr, undefined);
+    assert.equal(docs.length, 1);
+    assert.equal(docs[0].name, "guide.md");
+    assert.equal(docs[0].content, "# Guide\nbody");
+  });
+});
+
+test("pickFiles uses the host picker when provided", async () => {
+  const F = freshAgentFile();
+  F.setPlatform("macos");
+  let captured = null;
+  F.setPicker({
+    pickFiles: async (opts) => {
+      captured = opts;
+      return ["/tmp/guide.md"];
+    },
+  });
+  const [paths, err] = await F.pickFiles(new FakeProcess(), { title: "Upload", extensions: ["md"] });
+  assert.equal(err, undefined);
+  assert.deepEqual(paths, ["/tmp/guide.md"]);
+  assert.equal(captured.title, "Upload");
+  assert.deepEqual(captured.extensions, ["md"]);
+  F.setPicker(null);
+});
+
 test("the POSIX display fallback is never passed as CONFIG_DIR", async () => {
   const F = freshAgentFile();
   F.setPlatform("linux");
