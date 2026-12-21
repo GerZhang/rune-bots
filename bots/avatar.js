@@ -30,6 +30,7 @@ A.PALETTE = [
 ];
 
 const MAX_CACHE = 500;
+const MAX_STILL_IDS = 300;
 const FPS = 12;
 
 // Seconds on a monotonic clock (Luau os.clock).
@@ -38,6 +39,10 @@ const clock = () => Utf8.clock();
 /** @type {Record<string, string>} */
 let cache = {};
 let cacheCount = 0;
+/** @type {Map<string, any>} */
+const stillIds = new Map();
+/** @type {Map<string, any>} */
+const stillShown = new Map();
 /** @type {Record<string, any>} */
 const rigs = {};
 
@@ -191,7 +196,7 @@ function encode(text) {
 
 // One frame of an avatar as a data URL. Time is quantized to FPS so equal frames share an image; the host keeps its
 // own bounded image cache.
-function frame(avatarId, material, color, input, size) {
+function frameRecord(avatarId, material, color, input, size) {
   const quantized = Math.floor(input.time * FPS) / FPS;
   const gaze = input.gaze;
   const blend = input.blend;
@@ -203,7 +208,7 @@ function frame(avatarId, material, color, input, size) {
   ].join("|");
   const hit = cache[key];
   if (hit !== undefined) {
-    return hit;
+    return { key, url: hit };
   }
   if (cacheCount >= MAX_CACHE) {
     cache = {};
@@ -214,10 +219,68 @@ function frame(avatarId, material, color, input, size) {
   const url = encode(Frame.svg(theRig, pose, quantized, size, color, dressers[material] || dressers.flat));
   cache[key] = url;
   cacheCount += 1;
-  return url;
+  return { key, url };
+}
+
+function frame(avatarId, material, color, input, size) {
+  return frameRecord(avatarId, material, color, input, size).url;
 }
 
 A.frame = frame;
+
+// A still frame for ui.image: the host loads data URLs off-thread, and reading Images.State in render subscribes the
+// render to the decode landing. Without that subscription a still stays blank until some unrelated redraw. The
+// source-keyed id cache keeps repeated renders from re-hashing the same data URL.
+function still(avatarId, material, color, input, size) {
+  const record = frameRecord(avatarId, material, color, input, size);
+  if (images == null || typeof images.Load !== "function" || typeof images.State !== "function") {
+    return { url: record.url, image: null, fallback: null, status: "unavailable" };
+  }
+  const lookKey = avatarId + "|" + String(size);
+  let entry = stillIds.get(record.key);
+  let state = null;
+  if (entry !== undefined) {
+    state = images.State(entry.id);
+    if (state == null || state.status === "failed") {
+      stillIds.delete(record.key);
+      entry = undefined;
+    }
+  }
+  if (entry === undefined) {
+    const id = images.Load(record.url);
+    if (id === undefined || id === null) {
+      return { url: record.url, image: null, fallback: null, status: "failed" };
+    }
+    if (stillIds.size >= MAX_STILL_IDS) {
+      stillIds.clear();
+    }
+    entry = { id };
+    stillIds.set(record.key, entry);
+    state = images.State(id);
+  }
+  const status = state != null && typeof state.status === "string" ? state.status : "failed";
+  if (status === "loaded") {
+    if (stillShown.size >= MAX_STILL_IDS) {
+      stillShown.clear();
+    }
+    stillShown.set(lookKey, entry.id);
+    return { url: record.url, image: entry.id, fallback: null, status };
+  }
+  // A colour or material change leaves the previous picture up until the new frame decodes.
+  let fallback = null;
+  const previous = stillShown.get(lookKey);
+  if (previous !== undefined) {
+    const previousState = images.State(previous);
+    if (previousState != null && previousState.status === "loaded") {
+      fallback = previous;
+    } else {
+      stillShown.delete(lookKey);
+    }
+  }
+  return { url: record.url, image: entry.id, fallback, status };
+}
+
+A.still = still;
 
 // Animated frames: every frame is an image the host decodes off the UI thread, so a frame is requested a few steps
 // before its time (a pose is a pure function of time) and the newest loaded frame is shown meanwhile. Stills do not
@@ -233,6 +296,10 @@ const MAX_LIVE = 28;
 const entries = {};
 /** @type {Record<string, any>} */
 const shown = {};
+// Last frame of each avatar look (avatar, size and gaze), ignoring colour and material: a new colour keeps the
+// previous frame up while its first frame decodes instead of flashing blank.
+/** @type {Record<string, any>} */
+const shownLook = {};
 // The highest step requested per stream key: a settle-triggered re-render inside the same step must not insert
 // again, or every decode starts the next one (the render -> insert -> settle loop).
 /** @type {Record<string, number>} */
@@ -281,6 +348,9 @@ function ensureBudget() {
   let live = Object.keys(entries).length;
   while (live >= MAX_LIVE) {
     const keep = new Set(Object.values(shown));
+    for (const id of Object.values(shownLook)) {
+      keep.add(id);
+    }
     let lruKey = null;
     let lruUsed = Infinity;
     for (const key of Object.keys(entries)) {
@@ -307,6 +377,9 @@ function sweep(now) {
   for (const id of Object.values(shown)) {
     keep.add(id);
   }
+  for (const id of Object.values(shownLook)) {
+    keep.add(id);
+  }
   for (const [key, entry] of Object.entries(entries)) {
     if (now - entry.used > 3 && !keep.has(entry.id)) {
       images.Release(entry.id);
@@ -324,6 +397,7 @@ function stream(avatarId, material, color, input, size, still) {
   const step = Math.floor(input.time * FPS);
   const gaze = input.gaze;
   const streamKey = [avatarId, material, color, String(size), gaze ? "g" : "-"].join("|");
+  const lookKey = [avatarId, String(size), gaze ? "g" : "-"].join("|");
   let current = undefined;
   // On a new step, release this key's frames from before the previous step: without this every animated key
   // keeps ~3 s of history (42 ids at 12 fps) alive against the host cap.
@@ -442,9 +516,10 @@ function stream(avatarId, material, color, input, size, still) {
   }
   if (current !== undefined) {
     shown[streamKey] = current;
+    shownLook[lookKey] = current;
   }
   sweep(now);
-  return current ?? shown[streamKey];
+  return current ?? shown[streamKey] ?? shownLook[lookKey];
 }
 
 A.stream = stream;

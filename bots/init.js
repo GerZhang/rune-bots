@@ -1818,14 +1818,12 @@ module.exports = plugin.defineWindow((ctx) => {
 		while (!disposed) {
 			await task.wait(1 / 12);
 			if (focused) {
-				const any = Object.keys(getBots()).length > 0;
-				if (any) {
-					const now = tickLive();
-					// An idle fleet has nothing to animate: firing here rebuilt every tile at 12 Hz for
-					// a still picture (6-9 ms a tick). Fire only on a change, or while one is busy.
-					if (now.changed || now.busy) {
-						anim.Fire();
-					}
+				const now = tickLive();
+				// An idle fleet has nothing to animate: firing here rebuilt every tile at 12 Hz for
+				// a still picture (6-9 ms a tick). Fire only on a change, or while one is busy.
+				// `busy` also covers a dialog preview still decoding when the fleet is empty.
+				if (now.changed || now.busy) {
+					anim.Fire();
 				}
 			}
 		}

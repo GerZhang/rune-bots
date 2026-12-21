@@ -162,29 +162,46 @@ function materialChips(view, current, onPick) {
 }
 
 function avatarGrid(view, current, material, color, onPick) {
-  return view.Memo("avatar-grid", `${current}|${material}|${color}`, () => {
+  const cells = [];
+  const states = [];
+  for (const id of Model.AVATARS) {
+    const cellColor = id === current ? color : Avatar.defaultColor(id);
+    cells.push({ id, color: cellColor });
+    // Probe the still's image state outside the memo and fold it into the memo version: the outer render keeps the
+    // Dep::Image subscription live, and the memo rebuilds as each decode lands instead of sticking on a blank cell.
+    states.push(Sprite.stillVersion({
+      avatar: id,
+      material,
+      color: cellColor,
+      state: "idle",
+      size: 34,
+      age: 0,
+      t: 0,
+      still: true,
+    }));
+  }
+  return view.Memo("avatar-grid", `${current}|${material}|${color}|${states.join(",")}`, () => {
     const rows = [];
-    const count = Model.AVATARS.length;
-    for (let i = 0; i < count; i += 6) {
+    for (let i = 0; i < cells.length; i += 6) {
       const items = [];
-      for (let j = i; j < Math.min(i + 6, count); j++) {
-        const id = Model.AVATARS[j];
+      for (let j = i; j < Math.min(i + 6, cells.length); j++) {
+        const cell = cells[j];
         items.push(
           Sprite.node({
-            key: id,
-            avatar: id,
+            key: cell.id,
+            avatar: cell.id,
             material,
-            color: id === current ? color : Avatar.defaultColor(id),
+            color: cell.color,
             state: "idle",
             size: 34,
             t: 0,
             age: 0,
             still: true,
-            selected: id === current,
-            label: Avatar.name(id),
-            help: Avatar.name(id),
+            selected: cell.id === current,
+            label: Avatar.name(cell.id),
+            help: Avatar.name(cell.id),
             onPress: () => {
-              onPick(id);
+              onPick(cell.id);
             },
           }),
         );

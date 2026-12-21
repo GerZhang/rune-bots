@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.10.3 - 2026-12-21
+
+- **Avatars no longer stay blank until a redraw.** Still avatars now load through `Images.Load` and subscribe with
+  `Images.State` (including the avatar grid's memo version), so the selected avatar, the new-bot preview and colour or
+  material changes appear as soon as the frame decodes instead of vanishing until the next click. The animation clock
+  also ticks while a dialog preview is decoding even when the fleet is empty, and an animated avatar keeps its last
+  frame while a new colour renders.
+
 ## 0.10.2 - 2026-12-21
 
 - **macOS folder selection, bot-folder reveal and folder settings fixed.** The Settings folder picker no longer hides
